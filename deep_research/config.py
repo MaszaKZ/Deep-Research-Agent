@@ -43,6 +43,15 @@ FETCH_BATCH = int(os.environ.get("DR_FETCH_BATCH", "3"))
 MIN_SOURCES_PER_STEP = int(os.environ.get("DR_MIN_SOURCES_PER_STEP", "2"))
 # How many times a "finish" is checked against the plan before it is accepted.
 FINISH_REVIEWS = int(os.environ.get("DR_FINISH_REVIEWS", "1"))
+
+# Before a report is kept, each cited line is checked against the text of its sources.
+# Off by default: in its first trial it cost more than the research itself and, on long pages,
+# took out detail that the page does give (see results/writing_check.md).
+CHECK_REPORT = os.environ.get("DR_CHECK_REPORT", "0") == "1"
+CHECK_CHARS = int(os.environ.get("DR_CHECK_CHARS", "30000"))   # source text shown per check
+CHECK_LINES = int(os.environ.get("DR_CHECK_LINES", "6"))       # draft lines per check
+# How much source text the judge sees for one statement in the support check.
+SUPPORT_CHARS = int(os.environ.get("DR_SUPPORT_CHARS", "12000"))
 FETCH_MAX_BYTES = 8_000_000
 FETCH_TIMEOUT = 20   # seconds without any data
 FETCH_SECONDS = 45   # seconds for a whole download

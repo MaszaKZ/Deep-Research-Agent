@@ -75,10 +75,35 @@ def run_queries(queries, redo=False, log=print):
             log(f"  failed: {e.__class__.__name__}: {str(e)[:200]}")
             continue
         info = {"question": q["question"], "stopped": agent.stopped, "write_error": agent.write_error,
-                "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
+                "report_check": agent.checked, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
         write_text(folder / "run.json", json.dumps(info, indent=1))
         log(f"  {agent.stopped}; {info['steps']} steps, ${info['cost_usd']}")
     return failed
+
+
+def revise_runs(queries, log=print):
+    """Apply the check of a report against its sources to runs already saved, without
+    researching again. The draft is kept beside the report as report_draft.md."""
+    from .agent import source_list
+    from .judge import body_of
+    from .tools import Workspace
+    from .verify import check_report
+    spent = 0.0
+    for q in queries:
+        folder = config.RUNS / q["id"]
+        draft = folder / "report_draft.md"
+        if not draft.exists():
+            if not (folder / "report.md").exists():
+                continue
+            write_text(draft, (folder / "report.md").read_text(encoding="utf-8"))
+        ws = Workspace(folder)
+        log(f"[{q['id']}]")
+        spent += llm.usage.cost
+        llm.usage.reset(limit=config.MAX_USD)  # the same cap as a run, for each report
+        body, record = check_report(body_of(draft.read_text(encoding="utf-8")).rstrip(), ws, log=log)
+        write_text(folder / "report.md", body + source_list(body, ws.sources))
+        write_text(folder / "revisions.json", json.dumps(record, ensure_ascii=False, indent=1))
+    return {"cost_usd": round(spent + llm.usage.cost, 4)}
 
 
 def parts_for(question):

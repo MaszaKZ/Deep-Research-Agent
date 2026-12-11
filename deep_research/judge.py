@@ -249,8 +249,12 @@ def support(report, workspace, k=8, chat_json=llm.chat_json, seed=0):
                              "why": "cites only sources the run never read"})
     blocks = []
     for n, (statement, ids) in enumerate(to_judge, 1):
-        each = 3 if len(ids) == 1 else 2
-        passages = [p for i in ids for p in _passages(workspace.text(i), statement, top=each)]
+        # A source within the allowance is shown whole; of a longer one, the passages that
+        # share most with the statement. Too small an allowance reports detail as absent
+        # that is in the page, so it is generous.
+        size = 1500
+        each = max(1, config.SUPPORT_CHARS // len(ids) // size)
+        passages = [p for i in ids for p in _passages(workspace.text(i), statement, size=size, top=each)]
         blocks.append(f"Statement {n}: {statement}\nPassages from its source:\n" + "\n---\n".join(passages))
 
     def ask(numbers):

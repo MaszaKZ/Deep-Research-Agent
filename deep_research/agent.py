@@ -10,6 +10,7 @@ from datetime import date
 from . import config, llm, prompts
 from .memory import Memory, cited_ids, llm_summarizer
 from .tools import SCHEMAS, Tools, write_text
+from .verify import check_report
 
 
 class Agent:
@@ -35,6 +36,7 @@ class Agent:
         self.log = log
         self.stopped = None      # why the loop ended
         self.write_error = None  # why the model did not write the report, if it did not
+        self.checked = None      # what the check of the draft against its sources changed
 
     # -- planning ---------------------------------------------------------
     def make_plan(self, previous=None, feedback=None):
@@ -167,6 +169,8 @@ class Agent:
             except Exception:  # a summary could not be made; write from what is already in hand
                 history = self.memory.render_without_new_summaries()
             body = self.chat_text(prompts.WRITE, self._material(plan, history), model=config.AGENT_MODEL).strip()
+            if config.CHECK_REPORT:
+                body = self.check(body)
         except Exception as e:
             self.write_error = f"{e.__class__.__name__}: {str(e)[:200]}"
             notes = "\n".join(f"- {n}" for n in self.memory.notes) or "(no notes were saved)"
@@ -177,6 +181,18 @@ class Agent:
         report = body + source_list(body, self.ws.sources)
         write_text(self.ws.path / "report.md", report)
         return report
+
+    def check(self, body):
+        """Keep the draft, then check its cited lines against the sources they cite."""
+        write_text(self.ws.path / "report_draft.md", body + source_list(body, self.ws.sources))
+        try:
+            checked, record = check_report(body, self.ws, self.chat_json, self.log)
+        except Exception as e:  # the check is an improvement, never a reason to lose the report
+            self.log(f"  report check failed: {e.__class__.__name__}")
+            return body
+        write_text(self.ws.path / "revisions.json", json.dumps(record, ensure_ascii=False, indent=1))
+        self.checked = {k: record[k] for k in ("cited_lines", "rewritten", "removed", "not_checked")}
+        return checked
 
     def run(self, plan=None):
         plan = plan or self.make_plan()

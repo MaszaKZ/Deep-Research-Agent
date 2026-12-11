@@ -27,6 +27,7 @@ def no_source_count_rule(monkeypatch):
     """Most tests script a run of a few steps; the rule that every plan step needs two
     sources would send each of them back. The tests of that rule turn it on."""
     monkeypatch.setattr(config, "MIN_SOURCES_PER_STEP", 0)
+    monkeypatch.setattr(config, "CHECK_REPORT", False)  # likewise the check of the draft: its tests turn it on
 
 
 @pytest.fixture
@@ -633,6 +634,7 @@ def test_one_failing_question_does_not_stop_the_batch(project, monkeypatch):
         def __init__(self, question, ws, log=None):
             self.question, self.ws, self.stopped, self.write_error = question, ws, "finished", None
             self.memory = type("M", (), {"steps": []})()
+            self.checked = None
 
         def run(self):
             if "2" in self.question:
@@ -1031,3 +1033,124 @@ def test_a_model_that_insists_on_finishing_is_let_go_after_three_refusals(ws, to
                   chat_text=lambda *a, **k: "Report.", log=lambda *_: None)
     agent.run()
     assert agent.stopped == "finished" and [s.action for s in agent.memory.steps] == ["finish"] * 3
+
+
+# -- the check of a draft against its sources ------------------------------
+
+from deep_research import verify
+
+
+def ws_with_source(ws, text="Widgets cost 5 dollars. They were first sold in March."):
+    ws.add_source("https://example.com/widgets", "Widgets", text)
+    return ws
+
+
+def checker(lines):
+    def chat_json(system, user, model=None, **kw):
+        chat_json.asked.append(user)
+        return {"lines": lines}
+    chat_json.asked = []
+    return chat_json
+
+
+def test_check_rewrites_a_line_and_keeps_the_rest(ws):
+    ws_with_source(ws)
+    body = "# Widgets\n\nIntro without a citation.\n\n- Widgets cost 5 dollars since 2019 [1].\n- They first sold in March [1]."
+    ask = checker([{"n": 1, "ok": False, "rewrite": "Widgets cost 5 dollars [1].", "removed": "since 2019"},
+                   {"n": 2, "ok": True}])
+    out, record = verify.check_report(body, ws, ask)
+    assert out.splitlines() == ["# Widgets", "", "Intro without a citation.", "",
+                                "- Widgets cost 5 dollars [1].", "- They first sold in March [1]."]
+    assert (record["cited_lines"], record["rewritten"], record["removed"]) == (2, 1, 0)
+    assert "Widgets cost 5 dollars. They were first sold" in ask.asked[0] and len(ask.asked) == 1
+
+
+def test_check_drops_a_line_the_source_does_not_support(ws):
+    ws_with_source(ws)
+    out, record = verify.check_report("Widgets are blue [1].\n\nWidgets cost 5 dollars [1].", ws,
+                                      checker([{"n": 1, "ok": False, "rewrite": ""}]))
+    assert out.strip() == "Widgets cost 5 dollars [1]." and record["removed"] == 1
+
+
+@pytest.mark.parametrize("old, new", [
+    ("Widgets cost 5 dollars [1].", "Widgets cost 5 dollars [1][2]."),          # cites a source the line did not
+    ("Widgets cost 5 dollars [1].", "Widgets cost 5 dollars."),                 # loses its citation
+    ("Widgets cost 5 dollars [1].", "Widgets cost 5 dollars and " + "more " * 20 + "[1]."),  # grows
+    ("| Widget | 5 dollars [1] |", "| Widget 5 dollars [1] |"),                 # a table row changes shape
+    ("| Widget | 5 dollars [1] |", ""),                                         # a table row is dropped
+])
+def test_check_refuses_rewrites_that_break_the_report(old, new):
+    assert verify.acceptable(old, new) is None
+
+
+def test_check_keeps_list_markers_and_table_rows():
+    assert verify.acceptable("  - Widgets cost 5 dollars since 2019 [1].", "Widgets cost 5 dollars [1].") \
+        == "  - Widgets cost 5 dollars [1]."
+    assert verify.acceptable("| Widget | 5 dollars, 2019 [1] |", "| Widget | 5 dollars [1] |") \
+        == "| Widget | 5 dollars [1] |"
+
+
+def test_check_leaves_lines_alone_when_the_model_fails_or_rambles(ws):
+    ws_with_source(ws)
+    body = "Widgets cost 5 dollars since 2019 [1]."
+    def down(system, user, **kw):
+        raise RuntimeError("no reply")
+    out, record = verify.check_report(body, ws, down)
+    assert out == body and record["not_checked"] == 1
+    for reply in ("nonsense", [{"n": "x", "ok": False, "rewrite": "a [1]"}], [{"n": 9, "ok": False, "rewrite": "a [1]"}],
+                  [{"n": 1, "ok": "no", "rewrite": "a [1]"}], [{"n": 1, "ok": False}], [None]):
+        assert verify.check_report(body, ws, checker(reply))[0] == body
+
+
+def test_check_skips_headings_table_rules_and_unread_sources(ws):
+    ws_with_source(ws)
+    body = "## Prices [1]\n\n| Item | Price |\n|---|---|\n| Widget | 5 dollars [1] |\n\nGadgets cost 9 [7]."
+    assert [i for i, _ in verify.cited_lines(body, {1})] == [4]
+
+
+def test_a_long_source_is_shown_in_part(ws, monkeypatch):
+    monkeypatch.setattr(config, "CHECK_CHARS", 4000)
+    ws_with_source(ws, "filler words here. " * 2000 + "Widgets cost 5 dollars in Ruritania. " + "other text. " * 2000)
+    ask = checker([{"n": 1, "ok": True}])
+    verify.check_report("Widgets cost 5 dollars in Ruritania [1].", ws, ask)
+    assert "Ruritania. other" in ask.asked[0] and len(ask.asked[0]) < 6000
+
+
+def test_the_writer_keeps_the_draft_and_records_the_check(ws, tools, monkeypatch):
+    monkeypatch.setattr(config, "CHECK_REPORT", True)
+    agent = make_agent(ws, tools, [{"action": "web_fetch", "input": {"url": "https://example.com/long"}}],
+                       chat_text=lambda system, user, **k: "Widgets cost 5 dollars since 2019 [1].")
+    plain = agent.chat_json
+    def chat_json(system, user, model=None, **kw):
+        if "check lines of a draft" in system:
+            return {"lines": [{"n": 1, "ok": False, "rewrite": "Widgets cost 5 dollars [1]."}]}
+        return plain(system, user, model=model, **kw)
+    agent.chat_json = chat_json
+    report = agent.run()
+    assert report.startswith("Widgets cost 5 dollars [1].") and "## Sources" in report
+    assert "since 2019" in (ws.path / "report_draft.md").read_text(encoding="utf-8")
+    assert agent.checked == {"cited_lines": 1, "rewritten": 1, "removed": 0, "not_checked": 0}
+    assert json.loads((ws.path / "revisions.json").read_text(encoding="utf-8"))["changes"][0]["line"] == 1
+
+
+# -- the count of particulars found in the cited pages ---------------------
+
+def test_particulars_are_figures_dates_and_names():
+    got = verify.particulars("OpenAI cut GPT-4o to $2.50 in May 2024, about 12x cheaper, per `hnswlib` docs [1][2].")
+    assert ("date", "May 2024") in got and ("number", "2.50") in got and ("number", "12") in got
+    assert ("name", "OpenAI") in got and ("name", "GPT-4o") in got and ("name", "hnswlib") in got
+    assert ("number", "2024") not in got and ("number", "1") not in got  # the date's year; the citation
+
+
+def test_grounding_reads_the_whole_page_and_every_cited_line(ws):
+    ws.add_source("https://example.com/a", "A", "filler. " * 5000 + "In May 2024 the GB300 sold 1,200 units for $30.")
+    body = ("# Heading with 99 [1]\n\nThe GB300 sold 1200 units for $30 in May 2024 [1].\n\n"
+            "It first shipped on March 3, 2023 at $45 from Ruritania [1].\n\nUncited line with 77.\n\nThe ZX81 cost $9 [4].")
+    got = verify.grounding(body, ws)
+    assert (got["particulars"], got["found"]) == (9, 4)
+    assert {m["value"] for m in got["missing"]} == {"March 3, 2023", "45", "Ruritania", "ZX81", "9"}
+
+
+def test_a_number_is_not_found_inside_a_longer_one(ws):
+    ws.add_source("https://example.com/a", "A", "It cost 1300 dollars and scored 4.65.")
+    assert verify.grounding("It cost 30 dollars, scoring 4.6 [1].", ws)["found"] == 0

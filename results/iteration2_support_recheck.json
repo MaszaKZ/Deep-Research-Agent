@@ -1,0 +1,371 @@
+{
+ "q01": {
+  "statements": 45,
+  "checked": 8,
+  "points": 4.0,
+  "supported": 0.5,
+  "verdicts": [
+   {
+    "verdict": "partly",
+    "statement": "- **Iterative rejection sampling pipelines:** Meta Llama 3 pairs DPO with rejection sampling (generating candidate answers, filtering/ranking them, and running DPO rounds) to iteratively align models without training full actor-critic architectures [1].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Meta",
+     "DPO rounds paired with rejection sampling",
+     "No full actor-critic architecture is trained"
+    ],
+    "why": "The passages describe iterative rejection sampling and list DPO among Llama 3 post-training techniques, but do not describe DPO rounds in that pipeline or rule out actor-critic training."
+   },
+   {
+    "verdict": "partly",
+    "statement": "**Learned Reward Models (RLHF/RLAIF):** A separate reward model is trained on human preference pairs to evaluate subjective traits such as helpfulness, safety, and harmlessness [2][3].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Reward model trained on human preference pairs"
+    ],
+    "why": "The passages connect reward models, human preferences, preference pairs, helpfulness and harmlessness. They do not explicitly say that the described reward models were trained on human preference pairs."
+   },
+   {
+    "verdict": "partly",
+    "statement": "**Supervised Fine-Tuning (SFT) / Instruction Tuning:** Trains the policy on input–output demonstration pairs using standard autoregressive cross-entropy loss [5].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Autoregressive cross-entropy loss"
+    ],
+    "why": "The survey describes supervised training on instruction-output pairs, but does not specify the loss function."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Direct Preference Optimization (DPO) and related offline alignment methods parameterize the Bradley-Terry preference model directly using the language model's own policy probabilities [3].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Policy probabilities used to parameterize the preference model",
+     "Related offline alignment methods use the same parameterization"
+    ],
+    "why": "The passages show the Bradley-Terry reward model and a relationship between reward and optimal policy probabilities. They do not explicitly show the DPO preference-model parameterization or establish it for related methods."
+   },
+   {
+    "verdict": "partly",
+    "statement": "- **Strengths:** Online RL updates the model on rollouts generated from its active policy, eliminating the distribution shift common to offline methods like DPO [3].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Online RL eliminates distribution shift"
+    ],
+    "why": "The passages identify DPO's distribution-shift problem and contrast it with online PPO's generated samples, but do not claim online RL eliminates distribution shift."
+   },
+   {
+    "verdict": "partly",
+    "statement": "This removes the need for a critic model—which is typically as large as the actor LLM—cutting memory and compute overhead by approximately 50% [2][4].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Approximately 50% reduction in memory and compute overhead"
+    ],
+    "why": "The passages say GRPO removes the typically policy-sized critic to save training costs, but do not quantify memory or compute savings as 50%."
+   },
+   {
+    "verdict": "supported",
+    "statement": "Reinforcement learning optimizes an active policy by generating candidate completions, evaluating them with reward signals, and performing policy gradient updates [2][3].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The GRPO passage samples outputs from the old policy and optimizes the current policy using a score-based objective."
+   },
+   {
+    "verdict": "not_supported",
+    "statement": "It avoids the instability of actor-critic reinforcement learning and eliminates the GPU memory overhead of running multiple models concurrently [3].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Avoids actor-critic reinforcement-learning instability",
+     "Eliminates GPU memory overhead from concurrent models"
+    ],
+    "why": "The passages say DPO avoids reward modeling, but do not make either claimed stability or GPU-memory assertion. They also describe DPO's own generalization risks."
+   }
+  ]
+ },
+ "q02": {
+  "statements": 65,
+  "checked": 8,
+  "points": 5.0,
+  "supported": 0.62,
+  "verdicts": [
+   {
+    "verdict": "partly",
+    "statement": "* **LangChain:** Supported via `langchain-chroma`, `langchain-qdrant`, and `langchain-milvus` [7].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "langchain-qdrant"
+    ],
+    "why": "The passages show Chroma and Milvus imports and say LangChain supports major vector databases, but do not show the Qdrant package."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Chroma Cloud:** ~$2 to $5 / month (serverless pay-per-use) [1].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The price is stated for a particular workload, not as a general monthly price. The Starter plan is pay-per-use and scales to zero."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Chroma** offers the lowest friction for early prototyping and local development, embedding directly into Python applications (`pip install chromadb`), but it lacks native advanced quantization, on-disk ANN indexing, and mature clustering for large-scale multi-tenant production [1][7][8].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages support easy embedded prototyping and describe scaling limitations. They say quantization is not a primary feature and show no DiskANN or on-disk vector support, but do not establish the broader absence of all native advanced quantization or on-disk ANN indexing."
+   },
+   {
+    "verdict": "supported",
+    "statement": "Backup is accomplished by copying the persistent data volume or local folder [1][7].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages describe copying the data volume and list file copy as the backup method for Chroma."
+   },
+   {
+    "verdict": "partly",
+    "statement": "**Baseline Standalone RAM Required**; Minimal (< 1 GB) [1]; Minimal (~ 1–2 GB baseline) [1]; 8 GB minimum (Standalone); 32 GB+ (Distributed) [1]",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Less than 1 GB baseline RAM",
+     "Approximately 1–2 GB baseline RAM"
+    ],
+    "why": "The passages give 8 GB for Milvus Standalone and say a real distributed cluster realistically needs well over 32 GB across workers. They do not give the first two baseline requirements."
+   },
+   {
+    "verdict": "partly",
+    "statement": "A small team needs to evaluate hardware consumption (RAM/CPU) as document chunks grow from tens of thousands to millions [7].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Tens of thousands of document chunks"
+    ],
+    "why": "The passages discuss memory and scaling to millions of vectors and recommend testing on target hardware. They do not describe this small-team scenario, its starting scale, or a specific need to evaluate CPU consumption."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Milvus Distributed:** Microservice cluster requiring Kubernetes and the Milvus Operator, breaking execution into proxies, coordinators, and streaming/query/data worker nodes [1].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages describe the proxy, coordinator and worker components and suggest Kubernetes with the Milvus Operator for production. They do not establish that both are mandatory."
+   },
+   {
+    "verdict": "supported",
+    "statement": "* **LlamaIndex:** Native vector store connectors exist for all three (`ChromaVectorStore`, `QdrantVectorStore`, and `MilvusVectorStore`) [7].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The LlamaIndex examples show all three vector-store connectors."
+   }
+  ]
+ },
+ "q03": {
+  "statements": 58,
+  "checked": 8,
+  "points": 5.0,
+  "supported": 0.62,
+  "verdicts": [
+   {
+    "verdict": "partly",
+    "statement": "**Microsoft Copilot Studio**; Host / Server Integrator; Remote HTTP / Endpoints [8][9]; Sandboxed iframe rendering for MCP Apps (`text/html;profile=mcp-app`), CSP controls, `ui/*` lifecycle [9]",
+    "differs_from_source": [],
+    "not_in_source": [
+     "CSP controls"
+    ],
+    "why": "The passages describe MCP Apps in Copilot Studio preview chat, sandboxed iframe rendering, the MIME type and supported lifecycle operations. They do not describe CSP controls, and the remote HTTP setup passage does not explicitly identify Copilot Studio."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Agentic AI Foundation (AAIF):** On December 9, 2025, the Linux Foundation launched the AAIF as a vendor-neutral body to govern the open-source agentic stack [6].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages announce AAIF as a neutral foundation with open-source governance and founding projects. They do not say it governs the entire open-source agentic stack."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Cloud & Runtime Providers:** AWS, Google Cloud, Azure, and Cloudflare offer remote MCP server hosting and deployment primitives [5][6][11].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Deployment primitives"
+    ],
+    "why": "All four providers are named as offering MCP deployment support. The passages specifically describe remote servers on Cloudflare and a Google Cloud remote server, but do not establish remote hosting and deployment primitives for each provider."
+   },
+   {
+    "verdict": "supported",
+    "statement": "The foundation received backing from AWS, Google, Microsoft, Cloudflare, and Bloomberg [5][6].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages explicitly name all five as supporters of the Agentic AI Foundation."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Today, MCP is natively supported across the industry's major commercial AI products, foundation model ecosystems, and developer environments, including **Anthropic Claude**, **OpenAI ChatGPT and Codex**, **Microsoft Copilot and Visual Studio Code**, **Google Gemini** (including the Gemini Enterprise Agent Platform and Gemini Notebook API), and developer platforms such as **Cursor**, **Zed**, and **Replit** [4][5][6][8][10][11].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "OpenAI Codex",
+     "Gemini Enterprise Agent Platform",
+     "Gemini Notebook API"
+    ],
+    "why": "The passages report MCP adoption by several named products. They describe Zed and Replit as working with MCP, not as having native support, and do not mention Codex or the two named Gemini offerings."
+   },
+   {
+    "verdict": "supported",
+    "statement": "* **Multi Round-Trip Requests (MRTR):** Server-initiated backward callbacks into the client (`roots/list`, `sampling/createMessage`, `elicitation/create`) were removed [2].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The changelog says MRTR replaces server-initiated requests including all three examples. It separately says the broader Roots and Sampling features are deprecated and remain functional during the deprecation window."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Claude applications can consume remote MCP servers, including those running on Google Cloud and developer hosts [10][11].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Developer hosts"
+    ],
+    "why": "The passages show Claude and Claude Code connecting to Google Cloud-related remote MCP servers. They do not provide an example of a server running on a developer host."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Anthropic provides first-party MCP client support across **Claude Desktop**, **Claude Enterprise**, and **Claude Code** (e.g., executing commands such as `claude mcp add` to attach Streamable HTTP or stdio servers) and maintains over 75 pre-built connectors [4][5][10].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Claude Enterprise",
+     "stdio servers"
+    ],
+    "why": "The passages support Desktop and Claude Code connections and a Claude directory with over 75 MCP-powered connectors. They do not name Claude Enterprise, show stdio setup in Claude Code, or establish that Anthropic maintains every connector."
+   }
+  ]
+ },
+ "q04": {
+  "statements": 46,
+  "checked": 8,
+  "points": 5.5,
+  "supported": 0.69,
+  "verdicts": [
+   {
+    "verdict": "partly",
+    "statement": "* **Error Message Pruning:** When an agent issues malformed commands and requires multiple correction retries, SWE-agent strips all intermediate error turns once a successful execution is achieved, retaining only the initial error to document the fix [12].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages say errors after the first are omitted once a valid generation is received, not necessarily after successful command execution. They describe removing error messages, not all intermediate turns."
+   },
+   {
+    "verdict": "supported",
+    "statement": "Files can be added as structural outlines (`/read-stubs`) instead of complete files [6].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The source recommends /read-stubs for files needing only structural context instead of full content."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Auto-Compaction & Triggers:** Claude Code operates within context limits (including models with extended context windows up to 1M tokens), but automatically triggers compaction at configurable token boundaries (such as 200k or 400k tokens, or via environment variables like `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, or the `/autocompact` command) [1][3].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "400,000-token boundary"
+    ],
+    "why": "Automatic compaction and configurable thresholds are supported. The passages do not explicitly give 400,000 tokens as an example, though it falls within the stated configurable range."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Once finished, the subagent returns only a high-level summary or final answer to the parent agent, discarding all intermediate file reads, searches, and bash outputs from the parent's context history [1][4][5].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "Bash outputs"
+    ],
+    "why": "The passages say subagent work happens in a separate context and only its final report or summary returns to the parent. Bash is not named specifically."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **Session State Serializing:** Claude Code saves raw session transcripts as plaintext JSONL files in `~/.claude/projects/`, enabling users to `/rewind`, resume, or branch past interactions without keeping them loaded continuously [5].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "/rewind command"
+    ],
+    "why": "The source says locally saved transcripts enable rewinding, resuming and forking, and that new sessions have fresh context windows. It does not name a /rewind command."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Detailed topic notes remain on disk and out of the active prompt until the agent explicitly chooses to read them [14].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "Topic files are stored on disk and opened on demand, but the passage also describes a side-query picker that loads files; it does not establish that the agent must explicitly choose to read each one."
+   },
+   {
+    "verdict": "supported",
+    "statement": "* **Structural Codebase Compression (AST Stubs):** Aider builds an Abstract Syntax Tree (AST) outline of the repository using Tree-sitter (RepoMap), dynamically sized by a token budget (defaulting to 1024 tokens) [6][7][8].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages describe a Tree-sitter-based repository outline and a dynamically sized map budget. The default is described as model-dependent, typically 1,024 tokens."
+   },
+   {
+    "verdict": "supported",
+    "statement": "The agent inspects code using line navigation commands (`scroll_up`, `scroll_down`, `goto`), and the environment reports line numbers alongside counts of omitted lines above and below the viewport [12].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The file viewer supports those navigation commands and shows line numbers and counts of lines omitted before and after the window."
+   }
+  ]
+ },
+ "q05": {
+  "statements": 19,
+  "checked": 8,
+  "points": 5.5,
+  "supported": 0.69,
+  "verdicts": [
+   {
+    "verdict": "supported",
+    "statement": "In May 2024, Gemini 1.5 Pro launched at $3.50 / $10.50 before being cut by 64% in October 2024 to $1.25 / $5.00 [1].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The table gives both dated price pairs and labels the October change as a 64% cut. That percentage corresponds to the input price, not the output price."
+   },
+   {
+    "verdict": "supported",
+    "statement": "Meanwhile, Gemini 1.5 Flash debuted in May 2024 at $0.35 / $0.53 and was cut by 78% in August 2024 to **$0.075 / $0.30** per million tokens, followed by Gemini 2.0 Flash in 2025 at $0.10 / $0.40 [1].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The table supports the dates and prices, and the text states the 78% input-price cut. The source's timeline inconsistently dates that cut to September rather than August."
+   },
+   {
+    "verdict": "partly",
+    "statement": "At the frontier flagship tier, nominal list prices declined roughly **12-fold**, with the median new frontier model falling to $1.25 per million input tokens and $4.40 per million output tokens by late 2026 [1][2].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "One passage gives a 12-fold decline for flagship input prices through March 2026. Another gives the December 2026 median across 55 newest paid models from 11 labs, not specifically their flagship models."
+   },
+   {
+    "verdict": "partly",
+    "statement": "* **OpenAI:** OpenAI reduced flagship costs through GPT-4 Turbo in November 2023 ($10 input / $30 output) and GPT-4o in May 2024 ($5 input / $15 output, later reduced to $2.50 / $10) [1].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "GPT-4o later reduced to $2.50 input",
+     "GPT-4o later reduced to $10 output"
+    ],
+    "why": "The passages support the initial model prices and dates, but do not report the claimed later GPT-4o price reduction."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Claude Sonnet held a fixed price point of **$3.00 input / $15.00 output** across Claude 3 (March 2024), Claude 3.5 Sonnet (June 2024), and Claude 4.6 (2026), absorbing major performance increases at a static nominal price [1].",
+    "differs_from_source": [],
+    "not_in_source": [
+     "2026 for Sonnet 4.6"
+    ],
+    "why": "The source says Sonnet versions through 4.6 held the same price while improving, but does not date Sonnet 4.6 to 2026 in the shown passages. The 2026 table entry is for Opus 4.6."
+   },
+   {
+    "verdict": "partly",
+    "statement": "Over the subsequent 36 months, successive generations systematically undercut previous tiers while expanding context windows and reasoning capabilities [1][2].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages describe declining prices and some capability improvements over roughly three years. They do not establish systematic undercutting by every generation or a trend of expanding context windows and reasoning capabilities."
+   },
+   {
+    "verdict": "supported",
+    "statement": "OpenAI's original GPT-4 launched in March 2023 at **$30.00 per million input tokens** and **$60.00 per million output tokens** [1].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The timeline and pricing table give the stated launch date and prices for GPT-4."
+   },
+   {
+    "verdict": "partly",
+    "statement": "**Hardware generational shifts**, notably the transition from NVIDIA Hopper (H100/H200) to Blackwell (B200, GB200, and GB300 NVL72) systems, disaggregated prefill/decode serving architectures, and higher compute density per megawatt [7][9].",
+    "differs_from_source": [],
+    "not_in_source": [],
+    "why": "The passages compare Hopper and Blackwell systems and describe disaggregated prefill and decode. GB300 NVL72 appears in a related-article listing, but the shown text does not substantiate a shift to it or higher compute density per megawatt."
+   }
+  ]
+ }
+}

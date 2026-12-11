@@ -34,7 +34,7 @@ def ask(args):
     print(f"Stopped: {stopped}. Writing the report.")
     report = agent.write(plan)
     info = {"question": args.question, "stopped": stopped, "write_error": agent.write_error,
-            "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
+            "report_check": agent.checked, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
     write_text(folder / "run.json", json.dumps(info, indent=1))
     print("\n" + report)
     print(f"\nSaved to {folder / 'report.md'}  ({info['steps']} steps, {info['calls']} model calls, "
@@ -77,7 +77,8 @@ def main(argv=None):
     q = sub.add_parser("queries", help="generate questions")
     q.add_argument("--n", type=int, default=10)
 
-    for name, text in (("run", "run the agent on the question set"), ("judge", "score the reports")):
+    for name, text in (("run", "run the agent on the question set"), ("judge", "score the reports"),
+                       ("revise", "check saved reports against their sources, without researching again")):
         s = sub.add_parser(name, help=text)
         s.add_argument("--ids", nargs="*")
         s.add_argument("--limit", type=int)
@@ -103,6 +104,8 @@ def main(argv=None):
     elif args.cmd == "judge":
         print(evals.judge_queries(evals.load_queries(args.ids, args.limit), support_k=args.support_k,
                                   only=args.only))
+    elif args.cmd == "revise":
+        print(evals.revise_runs(evals.load_queries(args.ids, args.limit)))
     elif args.cmd == "agreement":
         print(evals.agreement())
     elif args.cmd == "judge-check":
