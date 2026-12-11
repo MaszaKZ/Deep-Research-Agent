@@ -1,0 +1,25 @@
+{
+ "rows_in_file": 735,
+ "duplicate_rows": 15,
+ "rows_missing_units": 12,
+ "rows_after_cleaning": 708,
+ "total_revenue": 174217.67,
+ "revenue_by_region": {
+  "East": 55995.62,
+  "North": 41560.43,
+  "South": 37272.15,
+  "West": 39389.48
+ },
+ "top_region": "East",
+ "revenue_by_month": {
+  "2025-01": 26867.55,
+  "2025-02": 27616.1,
+  "2025-03": 24932.62,
+  "2025-04": 30667.12,
+  "2025-05": 37657.2,
+  "2025-06": 26477.08
+ },
+ "top_product_by_units": "Toaster",
+ "mean_units_discount_15_or_more": 10.01,
+ "mean_units_no_discount": 7.13
+}

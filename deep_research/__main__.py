@@ -5,7 +5,10 @@
   python -m deep_research run [--ids q01 q02]       run the agent on the question set
   python -m deep_research judge [--ids q01]         score the reports
   python -m deep_research agreement                 judge scores against human_scores.csv
-  python -m deep_research judge-check [--run DIR]   does the judge notice a damaged report?"""
+  python -m deep_research judge-check [--run DIR]   does the judge notice a damaged report?
+  python -m deep_research task "what to do" --dir FOLDER
+                                                    carry out a task in a folder with a terminal;
+                                                    commands that change things ask you first"""
 import argparse
 import json
 import re
@@ -14,6 +17,7 @@ from datetime import datetime
 
 from . import config, damage, evals, llm
 from .agent import Agent, format_plan
+from .terminal import Terminal
 from .tools import Workspace, write_text
 
 
@@ -39,6 +43,45 @@ def ask(args):
     print("\n" + report)
     print(f"\nSaved to {folder / 'report.md'}  ({info['steps']} steps, {info['calls']} model calls, "
           f"${info['cost_usd']})")
+
+
+def ask_person(command, why):
+    """Put a command to the person at the keyboard. With nobody there, the answer is no."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return "no"
+    print(f"\n  The agent wants to run:  {command}\n  This needs your approval because {why}.")
+    answer = input("  Run it? [y]es / [n]o / [a]lways for this program: ").strip().lower()
+    return {"y": "yes", "yes": "yes", "a": "always", "always": "always"}.get(answer, "no")
+
+
+def task(args):
+    slug = re.sub(r"[^a-z0-9]+", "-", args.task.lower()).strip("-")[:40]
+    folder = config.RUNS / f"{datetime.now():%Y%m%d-%H%M%S}-task-{slug}"
+    llm.usage.reset(limit=args.max_usd)
+    terminal = Terminal(args.dir or folder / "work", approve=ask_person, allowed=args.allow or ())
+    agent = Agent(args.task, Workspace(folder), max_steps=args.max_steps, terminal=terminal)
+    print(f"Working folder: {terminal.workdir}")
+    plan = agent.make_plan()
+    while not args.yes:
+        print("\nPlan:\n" + format_plan(plan))
+        answer = input("\nPress Enter to start, or type what to change: ").strip()
+        if not answer:
+            break
+        plan = agent.make_plan(previous=plan, feedback=answer)
+    print("\nWorking:")
+    stopped = agent.research(plan)
+    print(f"Stopped: {stopped}. Writing the report.")
+    report = agent.write(plan)
+    write_text(folder / "commands.json", json.dumps(terminal.log, ensure_ascii=False, indent=1))
+    count = lambda d: sum(1 for c in terminal.log if c["decision"] == d)
+    info = {"task": args.task, "workdir": str(terminal.workdir), "stopped": stopped, "write_error": agent.write_error,
+            "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL,
+            "commands": {"allowed": count("allow"), "asked": count("ask"), "refused": count("deny"),
+                         "not_approved": sum(1 for c in terminal.log if c.get("answer") == "no")},
+            **llm.usage.as_dict()}
+    write_text(folder / "run.json", json.dumps(info, indent=1))
+    print("\n" + report)
+    print(f"\nSaved to {folder / 'report.md'}  ({info['steps']} steps, commands: {info['commands']}, ${info['cost_usd']})")
 
 
 def judge_check(args):
@@ -74,6 +117,15 @@ def main(argv=None):
     a.add_argument("--max-steps", type=int, default=config.MAX_STEPS)
     a.add_argument("--max-usd", type=float, default=config.MAX_USD)
 
+    t = sub.add_parser("task", help="carry out a task in a folder with a terminal")
+    t.add_argument("task")
+    t.add_argument("--dir", help="the working folder (default: a new folder inside the run)")
+    t.add_argument("--allow", nargs="*", metavar="PROGRAM",
+                   help="programs that may run without asking, for example: python")
+    t.add_argument("--yes", action="store_true", help="start without confirming the plan")
+    t.add_argument("--max-steps", type=int, default=config.MAX_STEPS)
+    t.add_argument("--max-usd", type=float, default=config.MAX_USD)
+
     q = sub.add_parser("queries", help="generate questions")
     q.add_argument("--n", type=int, default=10)
 
@@ -95,6 +147,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.cmd == "ask":
         ask(args)
+    elif args.cmd == "task":
+        task(args)
     elif args.cmd == "queries":
         print(f"added {evals.generate_queries(args.n)} questions to {config.QUERIES}")
     elif args.cmd == "run":

@@ -15,10 +15,17 @@ from .verify import check_report
 
 class Agent:
     def __init__(self, question, workspace, tools=None, chat_json=llm.chat_json,
-                 chat_text=llm.chat_text, chat_action=None, max_steps=None, log=print):
+                 chat_text=llm.chat_text, chat_action=None, max_steps=None, log=print, terminal=None):
+        """With a `terminal` the agent is in task mode: it works in a folder with commands,
+        and the rules that belong to web research (sources per plan step, citations) are off."""
         self.question = question
         self.ws = workspace
-        self.tools = tools or Tools(workspace, reader=self._read if config.USE_READER else None)
+        self.terminal = terminal
+        self.tools = tools or Tools(workspace, reader=self._read if config.USE_READER else None,
+                                    terminal=terminal)
+        if terminal is not None and self.tools.terminal is None:
+            self.tools.terminal = terminal
+        self.schemas = SCHEMAS if terminal is None else terminal_schemas() + SCHEMAS
         self._reason = ""   # why the model is taking its current action; the reader is told
         self.reviews = 0    # how many times a "finish" has been sent back by the review
         self.sent_back = 0  # ... and by the count of sources per plan step
@@ -44,7 +51,8 @@ class Agent:
         if previous and feedback:
             user += (f"\n\nYour earlier plan:\n{format_plan(previous)}\n\n"
                      f"The person asking wants it changed: {feedback}")
-        steps = self.chat_json(prompts.PLAN, user, model=config.AGENT_MODEL).get("steps")
+        system = prompts.PLAN if self.terminal is None else prompts.PLAN_TASK
+        steps = self.chat_json(system, user, model=config.AGENT_MODEL).get("steps")
         plan = [{"title": str(s.get("title", "")), "detail": str(s.get("detail", ""))}
                 for s in (steps if isinstance(steps, list) else []) if isinstance(s, dict)]
         write_text(self.ws.path / "plan.json", json.dumps(plan, ensure_ascii=False, indent=1))
@@ -86,7 +94,8 @@ class Agent:
                 f"Sources read:\n{sources}\n\nHistory:\n{history}")
 
     def research(self, plan):
-        system = prompts.AGENT
+        task = self.terminal is not None
+        system = prompts.AGENT_TASK.replace("{shell}", shell_name()) if task else prompts.AGENT
         self.stopped = "step cap"
         for step in range(1, self.max_steps + 1):
             left = self.max_steps - step + 1
@@ -94,7 +103,7 @@ class Agent:
                 user = (self._material(plan, self.memory.render()) +
                         f"\n\nThis is step {step}. You have {left} step{'s' if left != 1 else ''} left; "
                         "finish before they run out.")
-                reply = self.chat_action(system, user, SCHEMAS, model=config.AGENT_MODEL)
+                reply = self.chat_action(system, user, self.schemas, model=config.AGENT_MODEL)
             except llm.BudgetExceeded:
                 self.stopped = "spending cap"
                 break
@@ -114,7 +123,7 @@ class Agent:
             if action == "finish":
                 # First a count: has every plan step had enough sources read for it? The model
                 # is not asked whether it has done enough, because it says yes too readily.
-                thin = self._thin(plan) if left > 3 and self.sent_back < 3 else []
+                thin = self._thin(plan) if left > 3 and self.sent_back < 3 and not task else []
                 if thin:
                     self.sent_back += 1  # a model that insists three times is taken at its word
                     self.memory.add(reason, "finish", {}, "Not yet. Fewer than "
@@ -125,7 +134,7 @@ class Agent:
                     continue
                 # Then, once, have the notes checked against the plan, while there are still
                 # steps to act on what the check finds.
-                gaps = self._gaps(plan) if self.reviews < config.FINISH_REVIEWS and left > 3 else []
+                gaps = self._gaps(plan) if self.reviews < config.FINISH_REVIEWS and left > 3 and not task else []
                 if gaps:
                     self.reviews += 1
                     self.memory.add(reason, "finish", {}, "Not yet. A review of your notes against the plan "
@@ -136,7 +145,8 @@ class Agent:
                 self.stopped = "finished"
                 break
             self._reason = reason
-            earlier = self.memory.repeated(action, args)
+            # Running a program again after changing it is ordinary work, not a loop.
+            earlier = None if action in ("run_command", "write_file") else self.memory.repeated(action, args)
             if earlier:
                 result = (f"You already did exactly this at step {earlier.n}. "
                           "Do something different, or finish.")
@@ -155,6 +165,9 @@ class Agent:
             if refused:
                 result += ("\n\nNot saved, because they cite a number that is not one of your sources "
                            "(only a page you fetched has a source number): " + " | ".join(refused))
+            content = args.get("content") if action == "write_file" else None
+            if isinstance(content, str) and len(content) > 3000:  # the file holds it; the history need not
+                args = {**args, "content": content[:3000] + f"\n[... {len(content) - 3000} more characters, in the file]"}
             self.memory.add(reason, action, args, result)
             self.log(f"  {step:>2}. {action} {json.dumps(args, ensure_ascii=False, default=str)[:100]}")
         return self.stopped
@@ -168,8 +181,9 @@ class Agent:
                 history = self.memory.render()
             except Exception:  # a summary could not be made; write from what is already in hand
                 history = self.memory.render_without_new_summaries()
-            body = self.chat_text(prompts.WRITE, self._material(plan, history), model=config.AGENT_MODEL).strip()
-            if config.CHECK_REPORT:
+            system = prompts.WRITE if self.terminal is None else prompts.TASK_REPORT
+            body = self.chat_text(system, self._material(plan, history), model=config.AGENT_MODEL).strip()
+            if config.CHECK_REPORT and self.terminal is None:
                 body = self.check(body)
         except Exception as e:
             self.write_error = f"{e.__class__.__name__}: {str(e)[:200]}"
@@ -198,6 +212,16 @@ class Agent:
         plan = plan or self.make_plan()
         self.research(plan)
         return self.write(plan)
+
+
+def terminal_schemas():
+    from .terminal import SCHEMAS as more
+    return more
+
+
+def shell_name():
+    from .terminal import SHELL
+    return SHELL
 
 
 def format_plan(plan):

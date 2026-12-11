@@ -58,5 +58,11 @@ FETCH_SECONDS = 45   # seconds for a whole download
 
 # Memory: the most recent steps stay word for word; older ones are summarised
 # in groups of CHUNK_STEPS, in order.
+# The terminal (task mode): how long a command may run, how much of its output is shown
+# (all of it is saved to a file), and how large a file the agent may write.
+COMMAND_SECONDS = int(os.environ.get("DR_COMMAND_SECONDS", "60"))
+COMMAND_CHARS = int(os.environ.get("DR_COMMAND_CHARS", "4000"))
+WRITE_CHARS = int(os.environ.get("DR_WRITE_CHARS", "200000"))
+
 KEEP_RECENT = int(os.environ.get("DR_KEEP_RECENT", "6"))
 CHUNK_STEPS = int(os.environ.get("DR_CHUNK_STEPS", "5"))

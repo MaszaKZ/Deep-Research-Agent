@@ -47,12 +47,21 @@ _COMMON = {
 }
 
 
+# The same two fields for a task that is carried out with commands, where there are no sources to cite.
+_COMMON_TASK = {
+    "reason": _COMMON["reason"],
+    "notes": {"type": "array", "items": {"type": "string"},
+              "description": "Results from the latest output that the final report will need: exact figures "
+                             "as printed, file names, and what produced them. May be empty."},
+}
+
+
 _PLAN_STEP = {"type": "integer", "description": "The number of the research plan step this serves."}
 
 
-def _schema(name, description, properties, required):
+def _schema(name, description, properties, required, common=None):
     return {"name": name, "description": description,
-            "parameters": {"type": "object", "properties": {**_COMMON, **properties},
+            "parameters": {"type": "object", "properties": {**(common or _COMMON), **properties},
                            "required": ["reason"] + required}}
 
 
@@ -275,9 +284,11 @@ def _whole(value, name="page"):
 
 
 class Tools:
-    def __init__(self, workspace, search_fn=search, download_fn=download, reader=None):
+    def __init__(self, workspace, search_fn=search, download_fn=download, reader=None, terminal=None):
         """`reader(title, text) -> digest` condenses a fetched document; without one,
-        a fetch returns the document's first page."""
+        a fetch returns the document's first page. With a `terminal` (terminal.Terminal),
+        run_command and write_file are tools too."""
+        self.terminal = terminal
         self.ws = workspace
         self._search = search_fn
         self._download = download_fn
@@ -287,16 +298,21 @@ class Tools:
         """Run a tool and return what the model will read. Failures come back as text."""
         fn = {"web_search": self.web_search, "web_fetch": self.web_fetch,
               "find_in_page": self.find_in_page}.get(action)
+        described = dict(DESCRIPTIONS)
+        if self.terminal is not None:
+            from .terminal import DESCRIPTIONS as more
+            described.update(more)
+            fn = {"run_command": self.terminal.run_command, "write_file": self.terminal.write_file}.get(action, fn)
         if fn is None:
-            return f"Unknown action {action!r}. Valid actions: {', '.join(DESCRIPTIONS)}, finish."
+            return f"Unknown action {action!r}. Valid actions: {', '.join(described)}, finish."
         if not isinstance(args, dict):
             return f"The input for {action} must be a JSON object."
         try:
             return fn(**args)
         except TypeError as e:
-            return f"Wrong input for {action}: {e}. Expected: {DESCRIPTIONS[action]}"
+            return f"Wrong input for {action}: {e}. Expected: {described[action]}"
         except Exception as e:
-            return f"{action} could not use that input ({e}). Expected: {DESCRIPTIONS[action]}"
+            return f"{action} could not use that input ({e}). Expected: {described[action]}"
 
     def web_search(self, query, page=1):
         if not isinstance(query, str) or not query.strip():

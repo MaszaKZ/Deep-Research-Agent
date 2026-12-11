@@ -81,6 +81,38 @@ pages, the notes, the report and what it cost.
   ways (citations removed, second half removed, order scrambled, numbers changed) and shows
   whether the score each should lower does fall. The result is in `results/judge_check.md`.
 
+## Task mode: a terminal, with permission control
+
+With a terminal the same loop becomes an agent that works in a folder on the computer:
+
+```
+python -m deep_research task "what to do" --dir FOLDER [--allow python]
+```
+
+It gains two tools, `run_command` and `write_file`, beside the web tools. Every command the
+model proposes is judged before it runs (`deep_research/permissions.py`):
+
+| Decision | What falls under it | What happens |
+|---|---|---|
+| allow | commands that only read, on paths inside the working folder (`dir`, `type`, `findstr`, `git status` ...) | runs at once |
+| ask | everything else, which includes running a program, installing a package and deleting a file | you see the command and the reason, and answer yes, no, or always for that program |
+| refuse | changing anything outside the folder, administrator rights, the network from the shell, another shell inside the command, reading secrets, sweeping deletes | never runs; the agent is told no and told not to try another route |
+
+`--allow python` approves a program in advance; it is still held to the refuse rules. With
+nobody at the keyboard, a command that needs approval is not run.
+
+Commands run in the working folder with an environment that has had every variable whose name
+suggests a secret taken out (the API key among them). Output is saved whole to
+`.agent/out-NNN.txt` in the folder, and the model is shown its start and end. A command is
+stopped after 60 seconds.
+
+This is a filter on the text of a command, not a sandbox. A program you approve can do whatever
+your account can do. What the filter gives is that nothing runs unseen and the common ways of
+doing damage are stopped before you are asked.
+
+`examples/store_sales/` holds a small task for trying it: `make_data.py` writes a sales table
+with known answers (kept out of the working folder), and `task.txt` is the task.
+
 ## Tests
 
 ```powershell
