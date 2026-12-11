@@ -1,0 +1,5 @@
+{"id": "q01", "use_case": "survey of a technical field", "question": "What are the main methods for post-training large language models (fine-tuning, preference tuning and reinforcement learning from rewards), and when is each one used?"}
+{"id": "q02", "use_case": "comparison of options for a decision", "question": "For a small team building a document question-answering product, how do the open-source vector databases Chroma, Qdrant and Milvus compare on features, scaling and operating effort?"}
+{"id": "q03", "use_case": "recent developments on a topic", "question": "What has changed in the Model Context Protocol since it was introduced, and which major AI products support it today?"}
+{"id": "q04", "use_case": "explanation of how something works", "question": "How do coding agents such as Claude Code keep long sessions within the model's context window, and what techniques do they use to compress or offload history?"}
+{"id": "q05", "use_case": "figures and trends that need numbers from several sources", "question": "How has the price per million tokens of leading large language model APIs changed over the last three years, and what explains the trend?"}

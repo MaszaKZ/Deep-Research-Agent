@@ -1,0 +1,42 @@
+{
+ "What are the main methods for post-training large language models (fine-tuning, preference tuning and reinforcement learning from rewards), and when is each one used?": [
+  "How fine-tuning works, including its training data, objective, and representative approaches.",
+  "How preference tuning works, including the preference data it uses, its objective, and representative approaches.",
+  "How reinforcement learning from rewards works, including reward sources, policy optimization, and representative approaches.",
+  "When each method is used, with examples of the goals or situations it is suited to.",
+  "How the methods differ or overlap, including their data and compute requirements, trade-offs, limitations, and how they can be combined."
+ ],
+ "For a small team building a document question-answering product, how do the open-source vector databases Chroma, Qdrant and Milvus compare on features, scaling and operating effort?": [
+  "Identify the open-source editions of Chroma, Qdrant and Milvus being compared, including relevant version or deployment assumptions.",
+  "Compare document question-answering capabilities, including vector search, metadata filtering, hybrid search and support for common embedding or retrieval workflows.",
+  "Compare indexing options, retrieval quality and performance, noting the workload and configuration on which any measurements depend.",
+  "Explain how each database scales from a small prototype to larger document collections and higher query volumes, including its scaling mechanisms and limits.",
+  "Compare deployment requirements and initial setup effort for a small team, including infrastructure and resource needs.",
+  "Compare ongoing operating effort, including upgrades, monitoring, backups, recovery, availability and security.",
+  "Summarize the practical trade-offs and circumstances in which a small team might prefer each database."
+ ],
+ "What has changed in the Model Context Protocol since it was introduced, and which major AI products support it today?": [
+  "When and by whom the Model Context Protocol was introduced, and its original purpose and capabilities.",
+  "The major changes to the protocol since its introduction, including significant releases and changes to its architecture or core capabilities.",
+  "How security, authorization, and transport mechanisms have changed from the original protocol to its current state.",
+  "The protocol’s current capabilities and status, including any major limitations or important changes in governance.",
+  "Which major AI products support MCP as of a stated date, identifying their vendors and the nature of their support.",
+  "Any significant qualifications on that product support, such as whether products act as MCP clients or servers and whether support depends on a particular platform, plan, or integration."
+ ],
+ "How do coding agents such as Claude Code keep long sessions within the model's context window, and what techniques do they use to compress or offload history?": [
+  "How the context window is consumed during a coding session and how agents detect or manage approaching its limit.",
+  "When and how agents compact or summarize earlier conversation, including what information they retain in the active context.",
+  "Other ways agents reduce context usage, such as trimming messages, truncating tool output, or replacing details with references.",
+  "How agents offload history or working information to files, logs, memory stores, or other external storage, and how they retrieve it when needed.",
+  "Whether and how techniques such as subagents or separate context windows isolate work from the main session.",
+  "Which mechanisms are documented for Claude Code versus other coding agents, and their limitations or trade-offs, including potential loss of detail."
+ ],
+ "How has the price per million tokens of leading large language model APIs changed over the last three years, and what explains the trend?": [
+  "Define the three-year period, identify the leading API providers and models compared, and explain how they were selected.",
+  "Establish the price per million tokens at the start of the period, distinguishing input from output tokens and noting relevant pricing conditions.",
+  "Trace major price and model changes during the period and report current prices on a comparable basis.",
+  "Quantify the overall change for each provider or model category, noting differences, exceptions, and changes in model capability.",
+  "Explain how factors such as inference efficiency, hardware costs, competition, and provider strategy may have influenced prices, distinguishing evidence from speculation.",
+  "Identify comparability limits, including model replacements, context-length tiers, discounts, and other pricing terms that affect the trend."
+ ]
+}
