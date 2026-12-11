@@ -113,6 +113,27 @@ doing damage are stopped before you are asked.
 `examples/store_sales/` holds a small task for trying it: `make_data.py` writes a sales table
 with known answers (kept out of the working folder), and `task.txt` is the task.
 
+## The same task in three frameworks, and MCP
+
+`examples/frameworks/` runs one small question with LangGraph, CrewAI and the OpenAI Agents SDK,
+each using this project's own search and fetch, so that only the framework differs. The Agents
+SDK example has no tools of its own: it gets them from `deep_research/mcp_server.py`, which
+serves `web_search`, `web_fetch` and `find_in_page` over the Model Context Protocol to any MCP
+client.
+
+```
+python -m venv .venv-frameworks
+.venv-frameworks/Scripts/python -m pip install langgraph langchain-openai openai-agents mcp -r requirements.txt
+python -m venv .venv-crewai
+.venv-crewai/Scripts/python -m pip install crewai -r requirements.txt
+
+.venv-frameworks/Scripts/python examples/frameworks/mcp_check.py     # the MCP server, no model, free
+.venv-frameworks/Scripts/python examples/frameworks/run_all.py       # all three, a cent or so
+```
+
+What each run did, and what the frameworks do and do not give you compared with the loop
+written here by hand, is in `results/frameworks.md`.
+
 ## Tests
 
 ```powershell

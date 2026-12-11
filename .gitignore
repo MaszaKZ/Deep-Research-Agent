@@ -5,3 +5,5 @@ runs/
 runs_baseline/
 runs_iteration1/
 runs_iteration2/
+.venv-frameworks/
+.venv-crewai/
