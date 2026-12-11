@@ -1,102 +1,106 @@
-Since its introduction in late 2024, the Model Context Protocol (MCP) has evolved from an Anthropic-maintained, stateful, session-based protocol into a vendor-neutral, stateless standard governed by the Linux Foundation's Agentic AI Foundation (AAIF) [4][5][6]. Technically, the protocol has transitioned from stateful JSON-RPC connections over stdio and HTTP Server-Sent Events (SSE) to a stateless core operating over Streamable HTTP and stdio, replacing bidirectional callbacks with Multi Round-Trip Requests (MRTR), introducing OAuth Resource Server security standards, and adding extensions for tasks and interactive user interface applications (MCP Apps) [2][3][8][9].
+The **Model Context Protocol (MCP)**, open-sourced by Anthropic on November 25, 2024, has transitioned from a vendor-led project into an open, multi-stakeholder standard governed by the Linux Foundation's Agentic AI Foundation (AAIF) [1][2]. Architecturally, the protocol evolved from a stateful, bidirectional JSON-RPC model into a stateless, cache-friendly request-response core optimized for distributed web gateways, introducing Multi Round-Trip Requests (MRTR), header-based routing, and a formalized extensions framework while deprecating legacy features like Sampling, Roots, Logging, and the older HTTP+SSE transport [4][5]. 
 
-Today, MCP is natively supported across the industry's major commercial AI products, foundation model ecosystems, and developer environments, including **Anthropic Claude**, **OpenAI ChatGPT and Codex**, **Microsoft Copilot and Visual Studio Code**, **Google Gemini** (including the Gemini Enterprise Agent Platform and Gemini Notebook API), and developer platforms such as **Cursor**, **Zed**, and **Replit** [4][5][6][8][10][11].
-
----
-
-### Technical Evolution: From Stateful Handshakes to a Stateless Standard
-
-#### Baseline Launch (November 2024)
-Anthropic released the Model Context Protocol on November 25, 2024, as an open standard to solve the $M \times N$ integration problem between AI models and external data sources or tools [4][5]. The initial specification provided:
-* **Architecture:** A client-host-server topology built on JSON-RPC 2.0 [4].
-* **Core Primitives:** Three foundational capabilities—**Tools** (executable functions), **Resources** (file-like data attachments and context), and **Prompts** (pre-templated interaction patterns) [4].
-* **Transports:** Local process communication via standard input/output (`stdio`) and remote communication over HTTP with Server-Sent Events (`HTTP+SSE`) [4].
-* **Connection Lifecycle:** A stateful connection requiring a bidirectional `initialize` and `notifications/initialized` handshake and persistent protocol sessions [2][4].
-
-#### Intermediate Revisions (Specification 2025-06-18)
-The mid-2025 specification introduced stricter enterprise and security controls [3]:
-* **OAuth Resource Server Model:** MCP servers were formally classified as OAuth 2.0 Resource Servers with protected resource metadata and mandatory support for Resource Indicators (RFC 8707) [3].
-* **Removal of Batching:** JSON-RPC batching was eliminated to streamline transport processing and security boundary enforcement [3].
-* **Structured Output:** Added support for schema-enforced, structured tool return values [3].
-
-#### Modern Specification (Specification 2026-07-28)
-The `2026-07-28` specification overhaul refactored the protocol architecture to accommodate scalable, remote, and distributed agent workloads [2][7]:
-* **Stateless Protocol Core:** The protocol-level session (`Mcp-Session-Id`) and the `initialize`/`notifications/initialized` handshake were removed [2][11]. Every individual request is self-describing, carrying the protocol version (e.g., `MCP-Protocol-Version: 2026-07-28`) and client capabilities in a `_meta` parameter or in standard HTTP headers (`Mcp-Method`, `Mcp-Name`) to enable edge and proxy routing without parsing request bodies [2][10][11].
-* **Streamable HTTP:** HTTP+SSE was formally deprecated in favor of **Streamable HTTP** for remote connections (POST requests using JSON-RPC 2.0 payloads with streaming capabilities) [2][10][11].
-* **Multi Round-Trip Requests (MRTR):** Server-initiated backward callbacks into the client (`roots/list`, `sampling/createMessage`, `elicitation/create`) were removed [2]. Servers requiring user intervention, parameter clarification, or confirmation return an `InputRequiredResult` (`resultType: 'input_required'`), allowing clients to prompt users and resubmit with `inputResponses` [2][8][11].
-* **State Management via Server Handles:** Cross-call state is preserved without protocol sessions by using server-minted handles passed within tool arguments (SEP-2567, SEP-2575) [2].
-* **Discovery and Subscriptions:** Added a mandatory `server/discover` RPC and replaced `resources/subscribe` with `subscriptions/listen` [2].
-* **Deprecations and Extensibility:** Roots, Sampling, and Logging were deprecated from the protocol core [2]. Long-running background operations were relocated to the official tasks extension (`io.modelcontextprotocol/tasks`) utilizing polling methods (`tasks/get`, `tasks/update`) [2].
-* **MCP Apps (Interactive UI):** Introduced experimental standards for rich, interactive user interfaces [8][9]. Servers deliver UI resources using MIME type `text/html;profile=mcp-app` referenced by `_meta.ui.resourceUri`, which hosts render in sandboxed, cross-origin iframes governed by Content Security Policy directives (`_meta.ui.csp`) [9].
+Today, MCP is supported across all major AI platforms and ecosystems, including **Claude**, **ChatGPT**, **Microsoft Copilot**, **Google Gemini**, **Cursor**, **Devin Desktop** (formerly Windsurf), and **Visual Studio Code with GitHub Copilot**, alongside enterprise cloud infrastructure from **AWS**, **Microsoft Azure**, **Google Cloud**, and **Cloudflare** [2][6][7].
 
 ---
 
-### Governance, Certification, and Standardization
+### Key Architectural and Specification Changes
 
-Between late 2025 and 2026, the governance of MCP transitioned from single-vendor stewardship to an open-source consortium:
-* **Agentic AI Foundation (AAIF):** On December 9, 2025, the Linux Foundation launched the AAIF as a vendor-neutral body to govern the open-source agentic stack [6]. Anthropic donated MCP to the AAIF as an inaugural project alongside Block's agent framework **goose** and OpenAI's **AGENTS.md** specification [5][6]. The foundation received backing from AWS, Google, Microsoft, Cloudflare, and Bloomberg [5][6].
-* **Ecosystem Milestones:** By late 2025, over 10,000 public MCP servers were operational across enterprise and developer workflows [6]. In 2026, Tier 1 SDKs in TypeScript and Python surpassed 1 billion total downloads [7].
-* **Industry Certification:** On September 14, 2026, the AAIF released the **Model Context Protocol Associate (MCPA)** certification to validate professional competencies under specification `2026-07-28` across five domains: MCP Fundamentals (16%), Architecture & Components (14%), Interactions & Execution (26%), Security & Governance (24%), and Use Cases & Ecosystem (20%) [7].
+Anthropic engineers David Soria Parra and Justin Spahr-Summers initially designed MCP as an open standard to establish two-way connections between AI clients and external data sources or tools [1]. Between late 2024 and 2026, the specification underwent substantial technical revisions:
+
+#### 1. Shift from Stateful Sessions to a Stateless Core
+* **Elimination of Protocol Sessions and Handshakes:** In earlier versions, MCP relied on a stateful connection requiring an initial `initialize` and `notifications/initialized` handshake and an `Mcp-Session-Id` header [4][5]. The `2026-07-28` specification eliminated protocol-level sessions and mandatory handshakes [4][5]. Requests now self-describe their protocol version and client capabilities using an embedded `_meta` field, while cross-call state relies on explicit, server-minted handles passed as tool arguments [4][5].
+* **Discovery Endpoint:** The protocol added a `server/discover` remote procedure call (RPC) allowing servers to expose supported protocol versions, identity, and capabilities on demand [4][5].
+* **Method Removals:** Core housekeeping methods such as `ping`, `logging/setLevel`, SSE stream resumability (`Last-Event-ID`), and `notifications/roots/list_changed` were removed [5].
+
+#### 2. Multi Round-Trip Requests (MRTR)
+* Previously, servers initiated out-of-band callbacks to clients using held-open bidirectional streams (such as `sampling/createMessage`, `roots/list`, and `elicitation/create`) [4][5]. 
+* The `2026-07-28` specification replaced these server-to-client callbacks with Multi Round-Trip Requests (MRTR) using an `InputRequiredResult` (`resultType: "input_required"`), standardizing all client-server interaction into structured request-response exchanges [4][5].
+
+#### 3. Gateway Routing and Response Caching
+* **Header-Based Routing:** For Streamable HTTP deployments, incoming requests must carry explicit `Mcp-Method` and `Mcp-Name` headers to enable HTTP reverse proxies, gateways, and load balancers to route traffic without parsing the JSON-RPC payload [4].
+* **Response Caching:** The protocol introduced a `CacheableResult` schema allowing endpoints (`tools/list`, `prompts/list`, `resources/list`, and `resources/read`) to declare cache validity using `ttlMs` and `cacheScope` (`"public"` or `"private"`) [4][5].
+
+#### 4. Notification Subscriptions and Streaming
+* Replaced the HTTP GET endpoint and `resources/subscribe`/`unsubscribe` methods with `subscriptions/listen`, a single long-lived POST-response stream [5].
+
+#### 5. Security and Authentication Hardening
+* Added mandatory OAuth 2.0 RFC 9207 `iss` (issuer) parameter validation [4].
+* Bound client credentials directly to the minting authorization server to prevent reuse across different authorization servers [4].
+* Deprecated RFC 7591 OAuth 2.0 Dynamic Client Registration (DCR) in favor of Client ID Metadata Documents (CIMD) [4][5].
+
+#### 6. Formal Extensions and Lifecycle Deprecations
+* **Formal Extension Framework:** Features moving beyond basic context passing were formalized into extensions, such as **MCP Apps**, **Enterprise Managed Authorization (EMA)**, and **Tasks** (migrated from experimental core into `io.modelcontextprotocol/tasks`, utilizing polling via `tasks/get` and `tasks/update` rather than blocking results) [4][5].
+* **Deprecation Policy:** A formal feature lifecycle policy was enacted requiring a minimum 12-month deprecation period [5]. Under this policy, **Roots**, **Sampling**, **Logging**, and the legacy **HTTP+SSE** transport were formally deprecated in favor of `stdio` for local processes and `Streamable HTTP` for remote network endpoints [4][5][6].
+
+---
+
+### Governance and Ecosystem Growth
+
+* **Agentic AI Foundation (AAIF):** Anthropic donated the Model Context Protocol to the newly established Agentic AI Foundation under the Linux Foundation [2]. The AAIF was co-founded by Anthropic, Block, and OpenAI, with backing from Google, Microsoft, AWS, Cloudflare, and Bloomberg [2]. Founding projects alongside MCP include Block's *goose* and OpenAI's *AGENTS.md* [2].
+* **SDK Standardization:** The ecosystem developed Tier 1 official SDKs spanning TypeScript, Python, Go, and C#, with a Rust SDK entering beta [4]. Downloads for the Python and TypeScript SDKs exceeded 97 million monthly downloads [2].
+* **Public Registry & Server Ecosystem:** A community-driven Registry was launched to discover servers, with the active public MCP server ecosystem expanding past 10,000 servers [2].
+* **Cloud API Integration:** The Anthropic API added a beta "MCP connector" that connects Claude directly to remote MCP servers via URL, handling discovery, authentication, tool execution, and error recovery natively without client-side harness code [3].
 
 ---
 
 ### Major AI Products Supporting MCP
 
-MCP adoption extends across commercial AI assistants, frontier model APIs, IDEs, and cloud developer platforms [4][5][6][8][10][11]:
+MCP adoption spans general consumer assistants, agentic coding environments, developer IDEs, and enterprise cloud runtimes:
 
-#### 1. Anthropic Claude
-Anthropic provides first-party MCP client support across **Claude Desktop**, **Claude Enterprise**, and **Claude Code** (e.g., executing commands such as `claude mcp add` to attach Streamable HTTP or stdio servers) and maintains over 75 pre-built connectors [4][5][10]. Claude applications can consume remote MCP servers, including those running on Google Cloud and developer hosts [10][11].
+#### General AI Assistants and Chat Platforms
+* **Claude (Anthropic):** Supports MCP across Claude Desktop (local `stdio` and remote HTTP), Claude web, and mobile apps, offering access to an official directory of more than 75 MCP connectors and supporting interactive MCP Apps [2][6][7].
+* **Claude Code:** Terminal-based agent supporting `stdio`, HTTP, legacy SSE, and WebSockets with OAuth integration [6][7].
+* **ChatGPT (OpenAI):** Provides remote MCP support in "Developer Mode" for paid tiers (Plus, Pro, Business, Enterprise, and Education) via streaming HTTP and SSE [2][6][7].
+* **OpenAI Codex:** Supports local `stdio` and Streamable HTTP via a shared configuration (`config.toml`) across CLI, IDE extensions, and the ChatGPT desktop application [6].
+* **Google Gemini:** Supports MCP through tools like Gemini CLI over `stdio`, SSE, and Streamable HTTP [2][6][7].
+* **Microsoft Copilot & Copilot Studio:** Integrates MCP to extend Copilot Studio agents and Microsoft 365 Copilot agents over Streamable HTTP [2][6][7][8].
+* **Perplexity:** Supports custom remote MCP connectors on paid tiers [7].
 
-#### 2. OpenAI (ChatGPT & Codex)
-OpenAI natively adopted MCP within **ChatGPT** and **OpenAI Codex**, including integrations in ChatGPT Deep Research, custom connectors, and its developer Apps SDK [5][6][7]. Between January and August 2026, user-initiated MCP tool calls within ChatGPT expanded by 98 times [7]. ChatGPT connects to remote MCP servers supporting the standard stateless Streamable HTTP specification [11].
+#### Developer Environments and AI IDEs
+* **Cursor:** Features native integration for MCP servers across `stdio`, SSE, and Streamable HTTP using `.cursor/mcp.json` [2][6][7][8].
+* **Visual Studio Code (with GitHub Copilot):** Supports `stdio`, Streamable HTTP, and fallback SSE [6][7]. Initially released to all users in July 2025 (v1.102), its configuration transitioned in late 2026 (v1.146) to the Copilot harness using `~/.copilot/mcp-config.json` and `.mcp.json` (deprecating the older `.vscode/mcp.json` format) [7].
+* **Devin Desktop (formerly Windsurf):** Supports local `stdio` and remote HTTP configurations with the Devin Local agent [6][7][8].
+* **Zed:** Supports context servers via `stdio` and remote URLs configured through `settings.json` [1][6][7][8].
+* **Coding Agents & Extensions:** Autonomous tools including **Cline** (and forks Roo Code, Kilo Code), **Continue** (VS Code and JetBrains), **Sourcegraph Cody** (via OpenCTX), **Goose**, **Theia IDE**, and **GitHub Copilot CLI** [6][7][8].
 
-#### 3. Microsoft Copilot & Visual Studio Code
-* **VS Code:** Features deep client integration through the Copilot harness [8]. Developers can configure MCP servers locally via `stdio` (command-line invocations like `npx` or `pip`) or remotely via Streamable HTTP/SSE endpoints [8]. Configurations can be scoped to individual workspaces via `.mcp.json` or globally across Copilot instances on a machine [8]. VS Code also includes a Customization Marketplace with `@type:mcp` discovery and supports interactive MCP Apps [8]. (The legacy "Local harness" configuration is deprecated and scheduled for removal in February 2027) [8].
-* **Microsoft Copilot Studio:** Enables enterprise agents to connect to custom MCP servers and supports **MCP Apps** within preview chat [8][9]. MCP Apps render interactive UI components (such as status dashboards or interactive forms) directly inside sandboxed iframes using the `ui/*` protocol suite [9].
-
-#### 4. Google Gemini Ecosystem
-* **Gemini Enterprise Agent Platform:** Hosts remote MCP servers allowing external AI assistants (including Claude and ChatGPT) to manage Agent Platform resources using specification `2026-07-28` over Streamable HTTP [11]. The implementation uses stateless header routing, including custom properties mirrored via `x-mcp-header` schemas [11].
-* **Gemini Notebook API:** Exposes a public preview remote MCP server endpoint (`https://notebook.googleapis.com/mcp`) supporting standard notebook tools (such as `create_notebook`, `upload_source`, and `list_sources`) for tools like Cursor and Claude Code [10].
-* **Gemini CLI:** Connects directly to local and cloud-based MCP servers to discover and invoke tools [6].
-
-#### 5. Developer Tools, IDEs, and Agentic Frameworks
-* **Cursor & Zed:** Native IDE support for MCP configurations via `.cursor/mcp.json` and stdio/remote server connections [5][10].
-* **Cloud & Runtime Providers:** AWS, Google Cloud, Azure, and Cloudflare offer remote MCP server hosting and deployment primitives [5][6][11].
-* **Agent Frameworks:** Block’s open-source **goose** framework is architected around MCP as its native tool integration layer [6].
-* **Production Services:** Third-party services such as Resend report processing over 1 million production MCP calls monthly [7].
+#### Cloud and Enterprise Infrastructure
+* **AWS:** Amazon Bedrock AgentCore and AWS infrastructure deployment support [2][4].
+* **Cloudflare:** Cloudflare Workers and Cloudflare Agents SDK [2][4].
+* **Microsoft Azure & Microsoft Foundry:** Azure cloud hosting and Foundry toolbox unified MCP endpoints [2][4].
+* **Google Cloud:** Developer tools and infrastructure support [2][4].
+* **Third-Party Integrations:** Production and remote MCP implementations have been deployed by tools such as Asana, Zapier, Supabase, FastMCP, Netlify, and Figma [3][4].
 
 ---
 
-### Product Support and Implementation Summary
+### Comparison of MCP Implementation Across Major Products
 
-| Product / Platform | Primary Role | Supported Transports | Key MCP Capabilities & Extensions |
+| AI Product / Platform | Connection Types | Authentication / Setup Methods | Supported MCP Features |
 | :--- | :--- | :--- | :--- |
-| **Anthropic Claude** (Desktop, Enterprise, Claude Code) | Host / Client | `stdio`, Streamable HTTP, HTTP+SSE [4][10] | 75+ pre-built connectors; CLI-based remote server addition (`claude mcp add`) [4][5][10] |
-| **OpenAI ChatGPT / Codex** | Host / Client | Streamable HTTP [7][11] | Deep Research connectors, Apps SDK, multi-round tool interactions [5][7][11] |
-| **Microsoft Visual Studio Code** | Host / Client | `stdio`, Remote HTTP / SSE [8] | Workspace `.mcp.json`, Copilot harness, marketplace discovery (`@type:mcp`), interactive MCP Apps [8] |
-| **Microsoft Copilot Studio** | Host / Server Integrator | Remote HTTP / Endpoints [8][9] | Sandboxed iframe rendering for MCP Apps (`text/html;profile=mcp-app`), CSP controls, `ui/*` lifecycle [9] |
-| **Google Gemini** (Enterprise Agent Platform & Notebook API) | Server / Host | Streamable HTTP [10][11] | Specification `2026-07-28` stateless header routing (`x-mcp-header`, `MCP-Protocol-Version`), notebook tooling [10][11] |
-| **Cursor** | Host / Client | `stdio`, Streamable HTTP [5][10] | Project and user-level server configuration via `.cursor/mcp.json` [10] |
-| **Block goose** | Agent Framework / Host | `stdio`, Remote endpoints [6] | Native agent engine standardizing all tool execution around MCP [6] |
+| **Claude Desktop** [1][6][7] | Local `stdio`, Remote HTTP | `claude_desktop_config.json`, `.mcpb` bundles, UI Custom Connectors | Tools, Prompts, Resources, MCP Apps |
+| **Claude Web / Mobile** [6] | Remote Streamable HTTP, legacy HTTP+SSE | Cloud-hosted via OAuth, static credentials | Tools, Prompts, Resources, MCP Apps |
+| **Claude Code** [6][7][8] | Local `stdio`, Remote HTTP, legacy SSE, WebSocket | CLI login (`claude mcp login`), `.mcp.json`, `~/.claude.json` | Tools, Prompts, Resources, Roots |
+| **ChatGPT (Developer Mode)** [6][7] | Remote Streamable HTTP, legacy SSE | OAuth, unauthenticated remote endpoints | Tools, MCP Apps |
+| **Cursor** [6][7][8] | Local `stdio`, Remote Streamable HTTP, SSE | `.cursor/mcp.json`, OAuth | Tools, Prompts, Resources, Roots, Elicitation, MCP Apps |
+| **VS Code (GitHub Copilot)** [6][7][8] | Local `stdio`, Remote Streamable HTTP, fallback SSE | `~/.copilot/mcp-config.json`, `.mcp.json`, browser OAuth | Tools, Prompts, Resources, Roots, MCP Apps |
+| **Devin Desktop** (formerly Windsurf) [6][7][8] | Local `stdio`, Remote HTTP, SSE | Client configuration, OAuth | Tools, Prompts, Resources |
+| **Zed** [1][6][7][8] | Local `stdio`, Remote HTTP URLs | `settings.json`, OAuth | Tools, Prompts |
+| **Gemini CLI** [6][7] | Local `stdio`, Remote Streamable HTTP, SSE | CLI configuration, OAuth | Tools, Prompts, Resources |
 
 ## Sources
 
-[2] Key Changes - Model Context Protocol. https://modelcontextprotocol.io/specification/2026-07-28/changelog
+[1] Introducing the Model Context Protocol \ Anthropic. https://www.anthropic.com/news/model-context-protocol
 
-[3] Key Changes - Model Context Protocol. https://modelcontextprotocol.io/specification/2025-06-18/changelog
+[2] Donating MCP to the Agentic AI Foundation \ Anthropic. https://www.anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation
 
-[4] Introducing the Model Context Protocol \ Anthropic. https://www.anthropic.com/news/model-context-protocol
+[3] New capabilities for building agents on the Anthropic API | Claude by Anthropic. https://www.anthropic.com/news/agent-capabilities-api
 
-[5] Donating MCP to the Agentic AI Foundation \ Anthropic. https://www.anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation
+[4] The 2026-07-28 Specification | Model Context Protocol Blog. https://blog.modelcontextprotocol.io/posts/2026-07-28/
 
-[6] Linux Foundation Announces the Formation of the Agentic AI Foundation (AAIF), Anchored by New Project Contributions Including Model Context Protocol (MCP), goose and AGENTS.md. https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation
+[5] Key Changes - Model Context Protocol. https://modelcontextprotocol.io/specification/2026-07-28/changelog
 
-[7] Agentic AI Foundation Launches MCPA Certification to Validate MCP Expertise. https://www.linuxfoundation.org/press/agentic-ai-foundation-launches-mcpa-certification-to-validate-mcp-expertise
+[6] MCP clients list: which apps support MCP, compared. https://fenbs.ai/blog/mcp-clients
 
-[8] Add and use MCP servers in VS Code. https://code.visualstudio.com/docs/agent-customization/mcp-servers
+[7] Which AI Tools Support MCP in 2026? Full List | ContextBolt. https://contextbolt.com/blog/ai-tools-mcp-support/
 
-[9] Use MCP apps in Copilot Studio (Microsoft Copilot) - Microsoft Copilot Studio | Microsoft Learn. https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/mcp-apps
-
-[10] Model Context Protocol (MCP)  |  Gemini Notebook API  |  Google for Developers. https://developers.google.com/notebook/docs/mcp
-
-[11] Use the Gemini platform remote MCP server  |  Google Cloud Documentation. https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/use-agent-platform-mcp
+[8] docs/clients.mdx at main · modelcontextprotocol/docs · GitHub. https://github.com/modelcontextprotocol/docs/blob/main/clients.mdx

@@ -10,6 +10,7 @@ from datetime import date
 from . import config, llm, prompts
 from .memory import Memory, cited_ids, llm_summarizer
 from .tools import SCHEMAS, Tools, write_text
+from .judge import INCOMPLETE, _passages
 from .verify import check_report
 
 
@@ -44,6 +45,10 @@ class Agent:
         self.stopped = None      # why the loop ended
         self.write_error = None  # why the model did not write the report, if it did not
         self.checked = None      # what the check of the draft against its sources changed
+        self.report_cut = False  # the report was cut off at the model's output limit
+        self.searches_in_a_row = 0
+        self.digests_cut = 0     # digests thrown away because the reader was cut off
+        self.notes_refused = 0   # notes not saved because they cited a source that did not exist
 
     # -- planning ---------------------------------------------------------
     def make_plan(self, previous=None, feedback=None):
@@ -60,12 +65,21 @@ class Agent:
 
     # -- helpers the loop calls on -----------------------------------------
     def _read(self, title, text):
-        """Digest of a fetched document, by the cheaper model, with this question in mind."""
-        part = text[:config.READER_CHARS]
-        longer = " (the first part of a longer document)" if len(part) < len(text) else ""
+        """Digest of a fetched document, by the summary model, with this question in mind."""
+        part, longer = reader_view(text, f"{self.question} {self._reason}"), ""
+        if len(text) > config.READER_CHARS:
+            longer = (f" (the document is {len(text)} characters; this is its opening and the passages "
+                      "nearest the question, separated by [...]; say nothing about parts you were not shown)")
         user = (f"Research question: {self.question}\nWhy the researcher opened this page: {self._reason}\n\n"
                 f"Page title: {title}\nPage text{longer}:\n{part}")
-        return self.chat_text(prompts.READ, user, model=config.SUMMARY_MODEL, max_tokens=900)
+        llm.usage.last_finish = None
+        digest = self.chat_text(prompts.READ, user, model=config.SUMMARY_MODEL, max_tokens=config.READER_TOKENS)
+        if llm.usage.last_finish == "length":
+            # Cut off even with twice the room. Half a digest reads like a whole one, so it is
+            # not used: the fetch shows the page's own text instead.
+            self.digests_cut += 1
+            raise RuntimeError("the digest was cut off")
+        return digest
 
     def _gaps(self, plan):
         """What a review of the notes against the plan says is still missing; [] if nothing or if it cannot be asked."""
@@ -114,7 +128,8 @@ class Agent:
                 self.memory.add("", "invalid", {}, f"Your reply could not be read as JSON ({e}). "
                                                    "Reply with one JSON object in the stated format.")
                 continue
-            refused = self.memory.note(reply.get("notes"))
+            refused = self.memory.note(reply.get("notes"), strict=self.terminal is None)
+            self.notes_refused += len(refused)
             action, args = str(reply.get("action", "")), reply.get("input") or {}
             if not isinstance(args, dict):
                 args = {}
@@ -163,8 +178,22 @@ class Agent:
                         if source and number is not None:
                             self.ws.tag(source, number)
             if refused:
-                result += ("\n\nNot saved, because they cite a number that is not one of your sources "
-                           "(only a page you fetched has a source number): " + " | ".join(refused))
+                # Not repeated here: a note written before its page was read is a guess, and text
+                # in the history is material the report is written from.
+                result += (f"\n\n{len(refused)} of your notes {'was' if len(refused) == 1 else 'were'} not "
+                           "saved: they cite a source number that did not exist when you wrote them. A page "
+                           "gets its number when it is fetched, so write a note about a page in the step "
+                           "after you have read it, from what it says.")
+            if action == "web_search" and result.startswith("Results for"):
+                self.searches_in_a_row += 1          # a search that showed results and was not followed up
+            elif action in ("web_fetch", "find_in_page") and ("[source " in result or "appears on" in result):
+                self.searches_in_a_row = 0           # a page was read
+            if (config.SEARCH_STREAK and action == "web_search" and result.startswith("Results for")
+                    and self.searches_in_a_row >= config.SEARCH_STREAK):
+                # counted, not judged: a run of searches gathers titles and snippets, not evidence
+                result += (f"\n\nThat is {self.searches_in_a_row} searches in a row without reading a page. "
+                           "A snippet is not evidence. Fetch the most promising results you have been "
+                           "shown before you search again.")
             content = args.get("content") if action == "write_file" else None
             if isinstance(content, str) and len(content) > 3000:  # the file holds it; the history need not
                 args = {**args, "content": content[:3000] + f"\n[... {len(content) - 3000} more characters, in the file]"}
@@ -182,8 +211,14 @@ class Agent:
             except Exception:  # a summary could not be made; write from what is already in hand
                 history = self.memory.render_without_new_summaries()
             system = prompts.WRITE if self.terminal is None else prompts.TASK_REPORT
-            body = self.chat_text(system, self._material(plan, history), model=config.AGENT_MODEL).strip()
+            llm.usage.last_finish = None
+            body = self.chat_text(system, self._material(plan, history), model=config.AGENT_MODEL,
+                                  max_tokens=config.REPORT_TOKENS).strip()
+            if llm.usage.last_finish == "length":  # still cut after a second try with more room
+                self.report_cut = True
+                body += "\n\n" + INCOMPLETE
             if config.CHECK_REPORT and self.terminal is None:
+                llm.usage.limit = limit     # the cap is lifted for writing the report, not for checking it
                 body = self.check(body)
         except Exception as e:
             self.write_error = f"{e.__class__.__name__}: {str(e)[:200]}"
@@ -222,6 +257,17 @@ def terminal_schemas():
 def shell_name():
     from .terminal import SHELL
     return SHELL
+
+
+def reader_view(text, about):
+    """What the reader is shown of a document: all of it if it fits, otherwise its opening and
+    the passages that share most with the question, in place of a cut after the first part."""
+    limit = config.READER_CHARS
+    if len(text) <= limit:
+        return text
+    head, size = text[: limit // 2], 2000
+    picked = _passages(text[len(head):], about, size=size, top=max(1, (limit - len(head)) // size))
+    return head + "\n[...]\n" + "\n[...]\n".join(picked)
 
 
 def format_plan(plan):

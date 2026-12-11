@@ -14,10 +14,12 @@ One question failing does not stop the others, and each score is saved as soon
 as it exists."""
 import csv
 import json
+import shutil
 
 from . import config, judge, llm, prompts
 from .agent import Agent
 from .tools import Workspace, write_text
+from .verify import grounding
 
 USE_CASES = ["survey of a technical field", "comparison of options for a decision",
              "recent developments on a topic", "explanation of how something works",
@@ -56,34 +58,55 @@ def generate_queries(n, chat_json=llm.chat_json):
     return len(made)
 
 
-def run_queries(queries, redo=False, log=print):
-    """Produce runs/<id>/report.md for each question that does not have one."""
-    failed = []
+def run_queries(queries, redo=False, log=print, budget=None):
+    """Produce runs/<id>/report.md for each question that does not have one.
+    `budget` caps what the whole batch may spend: each run's own cap is cut to what is left
+    of it, and no run starts with less than half a run's cap left, since a run on scraps
+    produces a report from almost nothing that later looks like any other. The report itself
+    is written even at the cap, so a batch can pass its budget by the cost of one report.
+
+    A run is made in a folder beside the old one and takes its place only when it has produced
+    a report, so a rerun that fails (no key, the service down) leaves the earlier run alone."""
+    failed, spent = [], 0.0
     for q in queries:
         folder = config.RUNS / q["id"]
         if (folder / "report.md").exists() and not redo:
             log(f"{q['id']}: report exists, skipped")
             continue
+        left = None if budget is None else budget - spent
+        if left is not None and left < config.MAX_USD / 2:
+            log(f"stopped at the batch cap of ${budget:.2f} (spent ${spent:.2f}); {q['id']} and later not run")
+            break
         log(f"{q['id']}: {q['question']}")
-        llm.usage.reset(limit=config.MAX_USD)
+        llm.usage.reset(limit=config.MAX_USD if left is None else min(config.MAX_USD, left))
+        making = folder.with_name(folder.name + ".new")
         try:
             # fresh: an earlier attempt's sources and steps must not leak into this one
-            agent = Agent(q["question"], Workspace(folder, fresh=True), log=log)
+            agent = Agent(q["question"], Workspace(making, fresh=True), log=log)
             agent.run()
         except Exception as e:  # for example the plan could not be made
             failed.append(q["id"])
+            spent += llm.usage.cost
+            shutil.rmtree(making, ignore_errors=True)
             log(f"  failed: {e.__class__.__name__}: {str(e)[:200]}")
             continue
+        spent += llm.usage.cost
+        if folder.exists():
+            shutil.rmtree(folder)
+        making.rename(folder)
         info = {"question": q["question"], "stopped": agent.stopped, "write_error": agent.write_error,
-                "report_check": agent.checked, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
+                "report_check": agent.checked,
+                "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
+                "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
         write_text(folder / "run.json", json.dumps(info, indent=1))
-        log(f"  {agent.stopped}; {info['steps']} steps, ${info['cost_usd']}")
+        log(f"  {agent.stopped}; {info['steps']} steps, ${info['cost_usd']}  (batch so far ${spent:.2f})")
     return failed
 
 
 def revise_runs(queries, log=print):
     """Apply the check of a report against its sources to runs already saved, without
-    researching again. The draft is kept beside the report as report_draft.md."""
+    researching again. The result is written beside the report as report_checked.md, with the
+    changes in revisions.json; report.md is left as it was."""
     from .agent import source_list
     from .judge import body_of
     from .tools import Workspace
@@ -91,17 +114,15 @@ def revise_runs(queries, log=print):
     spent = 0.0
     for q in queries:
         folder = config.RUNS / q["id"]
-        draft = folder / "report_draft.md"
+        draft = folder / "report.md"
         if not draft.exists():
-            if not (folder / "report.md").exists():
-                continue
-            write_text(draft, (folder / "report.md").read_text(encoding="utf-8"))
+            continue
         ws = Workspace(folder)
         log(f"[{q['id']}]")
         spent += llm.usage.cost
         llm.usage.reset(limit=config.MAX_USD)  # the same cap as a run, for each report
         body, record = check_report(body_of(draft.read_text(encoding="utf-8")).rstrip(), ws, log=log)
-        write_text(folder / "report.md", body + source_list(body, ws.sources))
+        write_text(folder / "report_checked.md", body + source_list(body, ws.sources))
         write_text(folder / "revisions.json", json.dumps(record, ensure_ascii=False, indent=1))
     return {"cost_usd": round(spent + llm.usage.cost, 4)}
 
@@ -135,8 +156,7 @@ def judge_queries(queries, support_k=8, only=None, log=print):
     the other systems' existing rows are kept."""
     config.RESULTS.mkdir(exist_ok=True)
     path = config.RESULTS / "scores.jsonl"
-    done = {q["id"] for q in queries}
-    rows = [r for r in _jsonl(path) if r["id"] not in done or (only and r["system"] not in only)]
+    rows = _jsonl(path)   # a row is replaced when its new score exists, not before
 
     def save():
         write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
@@ -153,6 +173,8 @@ def judge_queries(queries, support_k=8, only=None, log=print):
                            "stats": judge.stats(report, ws.sources if ws else None),
                            "rubric": judge.rubric(q["question"], report, parts_for(q["question"]))}
                     if ws:  # only the agent's run has the source pages on disk
+                        found = grounding(judge.body_of(report), ws)
+                        row["grounding"] = {k: found[k] for k in ("particulars", "found", "share")}
                         row["support"] = judge.support(report, ws, k=support_k)
                         row["coverage_vs"] = {other: judge.coverage_against(q["question"], report, ref)
                                               for other, (ref, _) in systems.items() if other != name}
@@ -161,7 +183,7 @@ def judge_queries(queries, support_k=8, only=None, log=print):
                 except Exception as e:
                     log(f"{q['id']} {name}: not scored ({e.__class__.__name__}: {str(e)[:150]})")
                     continue
-                rows.append(row)
+                rows[:] = [r for r in rows if (r["id"], r["system"]) != (row["id"], row["system"])] + [row]
                 save()
                 log(f"{q['id']} {name}: " + " ".join(
                     f"{c}={row['rubric'][c]['score']}" for c in judge.CRITERIA))
@@ -192,13 +214,18 @@ def _support_cell(rows):
 
 def summary(rows):
     names = sorted({r["system"] for r in rows}, key=lambda n: (n != "agent", n))
-    head = ["system", "reports"] + judge.CRITERIA + ["statements supported", "citations to unread sources", "words"]
+    head = ["system", "reports"] + judge.CRITERIA + ["statements supported", "figures and dates found in sources",
+                                                     "citations to unread sources", "cut off", "words"]
 
     def line(label, mine):
         cells = [label, len(mine)] + [_mean(r["rubric"][c]["score"] for r in mine) for c in judge.CRITERIA]
         unknown = [len(r["stats"]["unknown_citations"]) for r in mine
                    if r["stats"].get("unknown_citations") is not None]
-        cells += [_support_cell(mine), sum(unknown) if unknown else None,
+        found = [r["grounding"] for r in mine if r.get("grounding") and r["grounding"]["particulars"]]
+        share = (f"{sum(g['found'] for g in found) / sum(g['particulars'] for g in found):.2f}" if found else None)
+        known = [r for r in mine if "ends_mid_sentence" in r["stats"]]
+        cut = sum(1 for r in known if r["stats"]["ends_mid_sentence"] or r["stats"].get("marked_incomplete")) if known else None
+        cells += [_support_cell(mine), share, sum(unknown) if unknown else None, cut,
                   _mean(r["stats"]["words"] for r in mine)]
         return "| " + " | ".join(_cell(c) for c in cells) + " |"
 

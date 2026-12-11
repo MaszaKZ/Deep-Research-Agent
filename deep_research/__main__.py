@@ -38,7 +38,9 @@ def ask(args):
     print(f"Stopped: {stopped}. Writing the report.")
     report = agent.write(plan)
     info = {"question": args.question, "stopped": stopped, "write_error": agent.write_error,
-            "report_check": agent.checked, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
+            "report_check": agent.checked,
+            "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
+            "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
     write_text(folder / "run.json", json.dumps(info, indent=1))
     print("\n" + report)
     print(f"\nSaved to {folder / 'report.md'}  ({info['steps']} steps, {info['calls']} model calls, "
@@ -75,7 +77,8 @@ def task(args):
     write_text(folder / "commands.json", json.dumps(terminal.log, ensure_ascii=False, indent=1))
     count = lambda d: sum(1 for c in terminal.log if c["decision"] == d)
     info = {"task": args.task, "workdir": str(terminal.workdir), "stopped": stopped, "write_error": agent.write_error,
-            "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL,
+            "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
+            "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL,
             "commands": {"allowed": count("allow"), "asked": count("ask"), "refused": count("deny"),
                          "not_approved": sum(1 for c in terminal.log if c.get("answer") == "no")},
             **llm.usage.as_dict()}
@@ -87,7 +90,8 @@ def task(args):
 def judge_check(args):
     """Score one saved run's report next to damaged copies of it."""
     folders = [args.run] if args.run else sorted(
-        (d for d in config.RUNS.iterdir() if (d / "report.md").exists() and (d / "run.json").exists()),
+        (d for d in config.RUNS.iterdir() if (d / "report.md").exists() and (d / "run.json").exists()
+         and "question" in json.loads((d / "run.json").read_text(encoding="utf-8"))),
         key=lambda d: d.stat().st_mtime)[-1:]
     if not folders:
         print("No finished run to check.")
@@ -135,6 +139,8 @@ def main(argv=None):
         s.add_argument("--ids", nargs="*")
         s.add_argument("--limit", type=int)
     sub.choices["run"].add_argument("--redo", action="store_true", help="rerun questions that have a report")
+    sub.choices["run"].add_argument("--budget", type=float, metavar="USD",
+                                    help="stop the batch when it has spent this much in all")
     sub.choices["judge"].add_argument("--only", nargs="*", metavar="SYSTEM",
                                       help="score only these systems (e.g. agent); keep the others' scores")
     sub.choices["judge"].add_argument("--support-k", type=int, default=8,
@@ -152,7 +158,7 @@ def main(argv=None):
     elif args.cmd == "queries":
         print(f"added {evals.generate_queries(args.n)} questions to {config.QUERIES}")
     elif args.cmd == "run":
-        failed = evals.run_queries(evals.load_queries(args.ids, args.limit), redo=args.redo)
+        failed = evals.run_queries(evals.load_queries(args.ids, args.limit), redo=args.redo, budget=args.budget)
         if failed:
             print("failed: " + ", ".join(failed))
     elif args.cmd == "judge":

@@ -30,7 +30,7 @@ def cited_lines(body, readable):
     for i, line in enumerate(body.splitlines()):
         if not line.strip() or line.lstrip().startswith("#") or _is_rule(line):
             continue
-        ids = [n for n in cited_ids(line) if n in readable][:3]
+        ids = [n for n in cited_ids(line) if n in readable][:6]
         if ids:
             out.append((i, ids))
     return out
@@ -113,56 +113,79 @@ def check_report(body, workspace, chat_json=llm.chat_json, log=lambda _: None):
 
 
 # -- a count that needs no model -------------------------------------------
-# Figures, dates and names in a cited line are looked for in the whole text of the pages the
-# line cites. It cannot tell whether a reason or a relation is in the source, and a name can
-# be on the page in another connection, so it understates what is unsupported. But it reads
-# every cited line of every report, the whole page, and costs nothing.
+# The specific figures and the dates in a cited line are looked for in the whole text of the
+# pages the line cites. It costs nothing and reads every cited line of every report.
+#
+# What it can and cannot say. A figure that is found may be on the page in another connection,
+# so "found" is weak evidence: in a control where each line is checked against pages from a
+# different question, a share of figures is still "found" by chance (results/writing_check.md
+# gives the numbers). A figure that is NOT found on any cited page is strong evidence that the
+# report says something its source does not. Names are not counted: matched as bare words they
+# are found almost anywhere, and most capitalised words in a report are not names at all.
 
 MONTHS = "january february march april may june july august september october november december".split()
-DATE = re.compile(r"\b(" + "|".join(m[:3] + r"[a-z]*\.?" for m in MONTHS) + r")\s+(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?((?:19|20)\d\d)\b", re.I)
-NUMBER = re.compile(r"(?<![\w.])\$?\d[\d,]*(?:\.\d+)?")
-NAME = re.compile(r"`[^`]+`|\b[A-Za-z]*[A-Z][A-Za-z]*\d[\w.-]*|\b[A-Z][a-z]*[A-Z][\w-]*|\b[A-Z]{2,}[\w-]*|(?<=[a-z,;:(] )[A-Z][a-z]{2,}(?: [A-Z][a-z]+)*")
+_MONTH = r"(" + "|".join(m[:3] + r"[a-z]*\.?" for m in MONTHS) + r")"
+_DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
+_YEAR = r"((?:19|20)\d\d)"
+DATE = re.compile(rf"\b(?:{_MONTH}\s+(?:{_DAY},?\s+)?{_YEAR}|{_DAY}\s+{_MONTH},?\s+{_YEAR})\b", re.I)
+NUMBER = re.compile(r"(?<![\w.])\$?\d[\d,]*(?:\.\d+)?%?")
+
+
+def _date_parts(text):
+    """(month number, day or None, year) of a date as DATE matches it."""
+    m = DATE.match(text)
+    month, day, year = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(4), m.group(6))
+    number = next(i for i, name in enumerate(MONTHS, 1) if name.startswith(month[:3].lower()))
+    return number, (int(day) if day else None), year
 
 
 def particulars(line):
-    """The figures, dates and names a line states: (kind, text) pairs."""
+    """The dates and the specific figures a line states: (kind, text) pairs. A figure counts as
+    specific if it has three or more digits, a decimal point, or a $ or % sign: "12" could be
+    anything, "$12", "12.5" and "1,200" could not."""
     text = re.sub(r"\[\d+(?:\s*[,-]\s*\d+)*\]", " ", line)
     text = re.sub(r"\*\*|__", "", text)
     found, taken = [], []
     for m in DATE.finditer(text):
         found.append(("date", m.group(0)))
         taken.append(m.span())
-    free = lambda m: not any(a <= m.start() < b for a, b in taken)
     for m in NUMBER.finditer(text):
-        core = m.group(0).lstrip("$").replace(",", "").rstrip(".")
-        if free(m) and (len(core) > 1 or m.group(0).startswith("$")):  # a lone digit says little
+        if any(a <= m.start() < b for a, b in taken):
+            continue
+        raw = m.group(0).rstrip(".")
+        core = raw.strip("$%").replace(",", "").rstrip(".")
+        if sum(c.isdigit() for c in core) >= 3 or "." in core or raw != raw.strip("$%"):
             found.append(("number", core))
-    for m in NAME.finditer(text):
-        if free(m) and len(m.group(0).strip("`")) > 2:
-            found.append(("name", m.group(0).strip("`")))
     return list(dict.fromkeys(found))
 
 
 def in_text(kind, value, page):
     """Is this particular in the page? `page` is lower-cased with thousands commas removed."""
     if kind == "date":
-        month, day, year = DATE.match(value).groups()
-        pattern = month[:3].lower() + r"[a-z]*\.?\s+" + (rf"{int(day)}(?:st|nd|rd|th)?,?\s+" if day else r"(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?") + year
-        return bool(re.search(pattern, page) or (day and re.search(rf"{year}-\d\d-{int(day):02d}", page)))
-    if kind == "number":
-        return bool(re.search(rf"(?<![\d.]){re.escape(value)}(?!\d|\.\d)", page))
-    return value.lower() in page
+        month, day, year = _date_parts(value)
+        name = MONTHS[month - 1][:3] + r"[a-z]*\.?"
+        if day is None:
+            return bool(re.search(rf"\b{name},?\s+(?:\d{{1,2}}(?:st|nd|rd|th)?,?\s+)?{year}\b", page)
+                        or re.search(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{name},?\s+{year}\b", page)
+                        or re.search(rf"\b{year}-{month:02d}\b", page))
+        return bool(re.search(rf"\b{name}\s+{day}(?:st|nd|rd|th)?,?\s+{year}\b", page)
+                    or re.search(rf"\b{day}(?:st|nd|rd|th)?\s+{name},?\s+{year}\b", page)
+                    or re.search(rf"\b{year}-{month:02d}-{day:02d}\b", page))
+    return bool(re.search(rf"(?<![\w.]){re.escape(value)}(?!\d|\.\d)", page))
 
 
-def grounding(body, workspace):
-    """Of the figures, dates and names in cited lines, the share found in the cited pages."""
-    readable = {s["id"] for s in workspace.sources}
+def grounding(body, workspace, pages_from=None):
+    """Of the dates and specific figures in cited lines, the share found in the cited pages.
+    `pages_from` checks against another run's pages instead, as a control: it shows how many
+    are "found" by chance."""
+    source = pages_from or workspace
+    readable = {s["id"] for s in source.sources}
     pages, total, missing = {}, 0, []
     for line in body.splitlines():
         if not line.strip() or line.lstrip().startswith("#") or _is_rule(line) or not cited_ids(line):
             continue
         for i in (n for n in cited_ids(line) if n in readable and n not in pages):
-            pages[i] = re.sub(r"(?<=\d),(?=\d{3})", "", workspace.text(i).lower())
+            pages[i] = re.sub(r"(?<=\d),(?=\d{3})", "", source.text(i).lower())
         texts = [pages[i] for i in cited_ids(line) if i in readable]
         for kind, value in particulars(line):
             total += 1

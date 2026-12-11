@@ -1,100 +1,104 @@
-Large language model (LLM) post-training encompasses any model training conducted after pre-training [1]. Its purpose is to adapt raw base models—which are optimized solely for next-word prediction—into controllable, helpful, safe, and capable assistant or reasoning models [1][5]. 
+Post-training transforms a broadly pretrained base language model into an instruction-following, aligned, and reasoning-capable AI system [1][2]. The three main post-training paradigms are:
 
-The three primary post-training paradigms are:
-1. **Supervised Fine-Tuning (SFT) / Instruction Tuning:** Trains the policy on input–output demonstration pairs using standard autoregressive cross-entropy loss [5].
-2. **Offline Preference Tuning (e.g., Direct Preference Optimization / DPO):** Optimizes model parameters directly on static pairwise comparison data without needing a separate reward model or dynamic sampling loops [1][3].
-3. **Reinforcement Learning from Rewards (Online RL / RLHF / Rule-Based RL):** Optimizes the policy dynamically against a reward signal—either learned human preference reward models or automated/rule-based verifiers—using algorithms such as Proximal Policy Optimization (PPO) or Group Relative Policy Optimization (GRPO) [2][3][4].
+1. **Supervised Fine-Tuning (SFT):** Used first to establish baseline instruction-following, syntax, task competence, and output formatting through imitation learning on prompt-response demonstrations [1][5].
+2. **Preference Tuning (e.g., DPO, KTO, SimPO):** Used to guide subjective qualities (tone, style, safety, helpfulness) by contrasting preferred versus rejected outputs without the computational overhead of training reward models or running active reinforcement learning (RL) loops [2][5][6].
+3. **Reinforcement Learning from Rewards (PPO-based RLHF and GRPO-based RLVR):** Used for complex multi-step reasoning, active error self-correction, and exploration where outcome correctness can be verified automatically or evaluated through reward models [1][3][4].
 
-Modern frontier pipelines rarely rely on just one technique. Instead, they sequence them into multi-stage pipelines to leverage the complementary strengths of each method [1][2].
+Modern frontier post-training pipelines rarely select just one approach in isolation; instead, they deploy these methods sequentially across staged training workflows [1][4].
 
 ---
 
 ### 1. Supervised Fine-Tuning (SFT)
 
-#### Mechanics and Objective
-Supervised Fine-Tuning, used interchangeably with instruction tuning, trains pre-trained models on curated datasets consisting of `(instruction, output)` pairs [5]. It optimizes the model via standard supervised autoregressive next-token prediction loss, forcing the model to reproduce reference demonstrations [5].
+#### Mechanics and Formulation
+Supervised Fine-Tuning operates in an off-policy regime using externally prepared datasets of prompt-response pairs $(x_i, y_i)$ [1][5]. The model is trained by minimizing standard autoregressive cross-entropy loss against target token sequences, conditioning on the prompt [5]. In doing so, SFT expands effective support (making latent behaviors from pretraining reliably accessible) and reshapes the model’s policy distribution [1].
 
-#### Strengths and Limitations
-- **Strengths:** SFT bridges the gap between pre-training next-word prediction and human instruction-following intent [5]. It reliably establishes model tone, output formatting, conversational multi-turn structure, and task framing [5]. It also acts as a critical "cold-start" foundation for subsequent reinforcement learning [2].
-- **Limitations:** SFT models can suffer from imitation superficiality, learning style and formatting rather than genuine reasoning [5]. The policy is generally bounded by the capability of the human or synthetic demonstrator, cannot easily explore alternatives, suffers from exposure bias during autoregressive inference, and risks catastrophic forgetting of pre-trained knowledge [5].
+#### When SFT Is Used
+* **Foundational Instruction-Following:** SFT is used as the initial post-training stage to turn next-token base predictors into conversational assistants that reliably adhere to instructions [1][6].
+* **Format and Schema Enforcement:** It is used when strict output formats are required, such as structured JSON schemas, markdown parsing, or specific system delimiters (e.g., `<think>...</think>` tags) [4][5].
+* **Domain Adaptation and Demonstrations:** It is applied when clear input-output examples exist, such as code generation with unit tests, domain-specific Q&A, or translation pairs [5].
 
-#### When It Is Used
-- **Instruction and format compliance:** Establishing baseline dialogue behavior, structured output formats (such as JSON or markdown), and prompt following [1][5].
-- **Cold-start initialization for RL:** Training models on high-quality demonstrations (e.g., long Chain-of-Thought reasoning examples) so downstream reinforcement learning starts from structured, readable generations rather than unreadable token exploration [2].
-- **Domain adaptation and distilled fine-tuning:** Injecting domain-specific demonstrations or distilling reasoning trajectories generated by frontier systems [2][5].
-
----
-
-### 2. Offline Preference Tuning (e.g., DPO)
-
-#### Mechanics and Objective
-Direct Preference Optimization (DPO) and related offline alignment methods parameterize the Bradley-Terry preference model directly using the language model's own policy probabilities [3]. By mathematically substituting the reward function with the policy's log-likelihood ratio relative to a static reference model ($\pi_{\text{ref}}$), DPO optimizes human preferences directly over pairwise comparison data `(prompt, winning_response, losing_response)` without training an explicit reward model or running an actor-critic loop [3].
-
-#### Strengths and Limitations
-- **Strengths:** High computational efficiency and training stability [1][3]. It avoids the instability of actor-critic reinforcement learning and eliminates the GPU memory overhead of running multiple models concurrently [3]. Meta’s Llama 3 relies heavily on iterative rounds of SFT and DPO to manage alignment complexity [1].
-- **Limitations:** DPO operates on offline, static datasets and suffers significantly from **distribution shift** [3]. As the model updates, its current generation distribution drifts away from the distribution of the offline preference dataset, which can lead to biased policy solutions that exploit out-of-distribution responses [3].
-
-#### When It Is Used
-- **Style and preference alignment under compute/systems constraints:** Aligning tone, conciseness, persona, and human subjective preferences when infrastructure does not support complex online actor-critic RL [1][3].
-- **Iterative rejection sampling pipelines:** Meta Llama 3 pairs DPO with rejection sampling (generating candidate answers, filtering/ranking them, and running DPO rounds) to iteratively align models without training full actor-critic architectures [1].
+#### Limitations
+* **Imitation Capping:** SFT relies on human or synthetic demonstrations, capping performance at the level of the demonstrator and discouraging exploration beyond human-annotated pathways [4].
+* **Exposure Bias and Compounding Errors:** Because training relies strictly on teacher-forced reference trajectories rather than model-generated rollouts, small generation errors during free inference can compound down the generation chain [1].
+* **Binary Objective:** SFT evaluates responses in terms of strict token matching; it possesses no comparative mechanism to distinguish between a "good" response and a "better" response [5].
 
 ---
 
-### 3. Reinforcement Learning from Rewards (Online RLHF and Rule-Based RL)
+### 2. Preference Tuning
 
-#### Mechanics and Objective
-Reinforcement learning optimizes an active policy by generating candidate completions, evaluating them with reward signals, and performing policy gradient updates [2][3]. RL methods fall into two primary reward paradigms:
-1. **Learned Reward Models (RLHF/RLAIF):** A separate reward model is trained on human preference pairs to evaluate subjective traits such as helpfulness, safety, and harmlessness [2][3].
-2. **Rule-Based / Verifiable Rewards:** Programmatic verifiers (e.g., math equivalence checkers, code compilers, execution sandboxes, and strict format verifiers) supply exact scalar feedback based on ground-truth correctness [2].
+Preference tuning directly adjusts language models based on relative feedback, learning to favor desirable behaviors over undesirable ones [2][6].
 
-Algorithmic execution typically uses one of two frameworks:
-- **PPO (Proximal Policy Optimization):** Standard actor-critic framework. It requires maintaining up to four models in GPU memory during training: the active policy (actor), the value baseline network (critic), a frozen reference policy, and the reward model [3][4].
-- **GRPO (Group Relative Policy Optimization):** Introduced in DeepSeekMath and utilized in DeepSeek-R1, GRPO eliminates the critic network entirely [2][4]. For each input prompt, the model samples a group of candidate completions ($G$), scores them, and computes relative advantages by normalizing rewards across the group (subtracting the group mean and dividing by the standard deviation) [2][4]. This removes the need for a critic model—which is typically as large as the actor LLM—cutting memory and compute overhead by approximately 50% [2][4].
+#### Mechanics and Key Variants
+* **Direct Preference Optimization (DPO):** Formulated under the Bradley-Terry preference model, DPO directly derives a maximum likelihood objective on offline preference triplets $(x, y_w, y_l)$, where $y_w$ is the chosen response and $y_l$ is the rejected response [2][5]. By mathematically reparameterizing reward in terms of policy probability ratios relative to a frozen reference model ($\pi_{ref}$), DPO avoids training a separate reward model or executing on-policy RL updates [2][5][6].
+* **Kahneman-Tversky Optimization (KTO):** Grounded in prospect theory, KTO trains on unpaired, binary signals (individual responses labeled simply as desirable or undesirable) evaluated against a reference utility baseline [6].
+* **Simple Preference Optimization (SimPO):** A lightweight variant that eliminates the reference model ($\pi_{ref}$) altogether, using length-normalized log-probabilities with a target margin $\gamma$ to halve training memory requirements and accelerate alignment [6].
 
-#### Strengths and Limitations
-- **Strengths:** Online RL updates the model on rollouts generated from its active policy, eliminating the distribution shift common to offline methods like DPO [3]. Crucially, rule-based RL facilitates self-exploration, error correction, and long Chain-of-Thought (CoT) reasoning, allowing models to surpass human demonstrator limits on verifiable tasks [2].
-- **Limitations:** PPO is notoriously complex to stabilize, requiring techniques like advantage normalization, large batch sizes, and exponential moving average tracking [3]. Rule-based RL trained completely from scratch without SFT (e.g., DeepSeek-R1-Zero) can suffer from poor readability, language mixing, and formatting degradation [2].
+#### When Preference Tuning Is Used
+* **Subjective Alignment:** Ideal when the downstream objective involves nuanced stylistic attributes—such as tone steering, politeness, brand voice, and general helpfulness—where writing a single ground-truth reference is difficult [5].
+* **Safety and Guardrailing:** Commonly applied to teach models to safely refuse hazardous or toxic queries by penalizing non-compliant responses [1][2].
+* **Compute and Engineering Constraints:** Used when teams lack the compute budget, memory infrastructure, or stability needed to run multi-model online RL loops [2][5].
 
-#### When It Is Used
-- **Complex reasoning, math, and code generation:** When ground-truth correctness can be programmatically verified (e.g., test suites, math checkers), rule-based RL drives self-verification, reflection, and extended reasoning paths [2].
-- **Safety, refusal, and open-ended dialogue alignment:** Learned preference reward models guide model compliance, reducing sycophancy and aligning model helpfulness and harmlessness across diverse prompts [2][3].
+#### Limitations
+Offline preference algorithms like standard DPO struggle with multi-step reasoning because coarse, response-level scalar preference fails to identify and rectify intermediate errors in long logic chains [2]. Offline tuning can also suffer from length and stylistic bias (reward hacking), favoring longer or sycophantic responses [2].
 
 ---
 
-### Comparative Framework
+### 3. Reinforcement Learning from Rewards
 
-The table below contrasts the three primary post-training methods across key operational attributes:
+Reinforcement learning uses an active, on-policy optimization loop: the policy model generates rollouts dynamically, receives a scalar reward, and updates its parameters to maximize expected reward while penalizing drift via Kullback–Leibler (KL) divergence [1][3][4].
 
-| Attribute | Supervised Fine-Tuning (SFT) [1][2][5] | Offline Preference Tuning (e.g., DPO) [1][3] | Reinforcement Learning from Rewards (PPO / GRPO) [2][3][4] |
-| :--- | :--- | :--- | :--- |
-| **Primary Data Format** | Instruction–demonstration pairs $(x, y)$ | Static pairwise comparisons $(x, y_w, y_l)$ | Prompts with either learned reward models or programmatic verifiers |
-| **Core Optimization Objective** | Cross-entropy token loss | Implicit reward optimization via policy log-ratios | Policy gradient ascent on advantage estimates (with KL regularization) |
-| **Memory / Compute Footprint** | Low (single policy model) | Low to moderate (policy + frozen reference model) | High in PPO (actor, critic, reference, reward); Moderate in GRPO (no critic) |
-| **Susceptibility to Distribution Shift** | High (exposure bias at test time) | High (drifts from offline dataset distribution) | Low (samples completions directly from active policy) |
-| **Exploration / Capability Discovery** | None (bounded by demonstrator capabilities) | Low (bounded by static pairwise data) | High (self-verification, reflection, and emergent reasoning paths) |
-| **Best-Suited Tasks** | Formatting, cold start, tone initialization, persona | Subjective human preference alignment, stylistic tuning | Complex reasoning, competitive programming, math verification, advanced safety |
+#### Mechanics: PPO vs. GRPO
+* **Proximal Policy Optimization (PPO):** A traditional actor-critic framework. It computes Generalized Advantage Estimation (GAE) using a separate learned value model (critic) that predicts expected future token rewards, alongside a learned neural reward model and a reference model [3][6]. PPO clips its surrogate policy objective to avoid destabilizing policy updates [3][6].
+* **Group Relative Policy Optimization (GRPO):** Introduced in DeepSeekMath and utilized in DeepSeek-R1, GRPO removes the critic model entirely [1][3]. For each prompt $q$, the policy generates a group of $G$ candidate completions $\{o_1, o_2, \dots, o_G\}$ [3][4]. It computes a group baseline by calculating the mean reward and normalizes advantages using the intra-group standard deviation [3]:
+  $$\hat{A}_i = \frac{r_i - \text{mean}(r_1, \dots, r_G)}{\text{std}(r_1, \dots, r_G)}$$
+  By replacing the critic network (which is typically as large as the actor model), GRPO roughly halves GPU memory requirements during RL training [2][3].
+
+#### Reward Signal Paradigms: Learned Rewards vs. Verifiable Rewards (RLVR)
+* **Model-Based Rewards (RLHF):** Rewards are output by a neural reward model trained on human preference data. This approach is prone to reward hacking and misspecification when trained over extended iterations [2][4].
+* **Reinforcement Learning with Verifiable Rewards (RLVR):** Used extensively in reasoning models (such as DeepSeek-R1), RLVR bypasses neural reward models in favor of deterministic, programmatic verifiers [1][3][4]. Rewards are assigned based strictly on final outcome correctness (e.g., exact mathematical match, passing automated unit tests) and adherence to structural tags (`<think>...</think>`) [1][4].
+
+#### When Reinforcement Learning Is Used
+* **Complex Multi-Step Reasoning:** Crucial for STEM, formal mathematics, and code generation where the model must self-correct intermediate logic errors across long chains of thought [1][2][4].
+* **Mitigating Compounding Rollout Errors:** Because the model generates its own training tokens on-policy, RL addresses exposure bias and deployment mismatch that off-policy SFT cannot resolve [1].
+* **Incentivizing Emergent Problem-Solving:** Outcome-driven RLVR encourages the autonomous discovery of test-time verification strategies, self-reflection, and increased thinking capacity without imposing human demonstration bias [4].
+
+#### Limitations
+* **Hardware Overhead:** Traditional PPO requires maintaining four models in GPU memory simultaneously (policy, critic, reward, reference), demanding substantial cluster resources and delicate hyperparameter tuning [2][3].
+* **Formatting and Readability Degradation:** Pure rule-based RLVR on reasoning tasks can lead to severe language-mixing, broken prose, and deteriorated readability in conversational contexts [4].
 
 ---
 
-### Frontier Hybrid Sequences
+### Comparative Evaluation
 
-Frontier systems combine these methods into multi-stage pipelines to harness the strengths of each:
+| Post-Training Method | Primary Learning Regime | Memory & Compute Demands | Reward / Feedback Mechanism | Primary Use Cases | Key Vulnerabilities & Limitations |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Supervised Fine-Tuning (SFT)** | Off-policy (static external datasets) [1] | Low to moderate; standard autoregressive training [5] | Next-token cross-entropy loss against reference labels [5] | Cold-starting base models; format adherence; domain imitation [1][5] | Exposure bias; inability to self-correct; capped by demonstrator skill [1][4] |
+| **Direct Preference Optimization (DPO)** | Off-policy (static pairwise datasets) [1][2] | Moderate; requires policy and reference models [2][6] | Closed-form implicit reward via Bradley-Terry objective [2] | Subjective alignment (tone, helpfulness); safety guardrailing [2][5] | Response-length/style hacking; lacks step-level error handling for logic [2] |
+| **RLHF (via PPO)** | On-policy (learner-generated rollouts) [1] | Very high; requires actor, critic, reference, and reward models in memory [2][3] | Learned neural reward model combined with GAE critic [3][6] | General human alignment, open-domain helpfulness, complex ranking [2][6] | Substantial memory footprint; hyperparameter sensitivity; reward hacking [2][3][4] |
+| **RLVR (via GRPO)** | On-policy (learner-generated candidate groups) [1][3] | Moderate to high; eliminates the critic network, halving memory vs. PPO [2][3] | Deterministic outcome verifiers (unit tests, math checks, format rules) [1][4] | Deep mathematical reasoning, competitive programming, STEM logic [3][4] | Language mixing; degraded conversational prose; limited to verifiable tasks [4] |
 
-1. **Meta Llama 3 Pipeline:** Employs multiple sequential rounds of **Supervised Fine-Tuning (SFT)**, **Rejection Sampling (RS)**, and **Direct Preference Optimization (DPO)** to iteratively align instruction compliance and human preference without the systems overhead of full online actor-critic RL [1].
-2. **DeepSeek-R1 Pipeline:** Uses a four-stage architecture [2]:
-   - *Stage 1 (Cold-Start SFT):* Fine-tuning on thousands of curated long Chain-of-Thought demonstrations to establish readability, proper formatting, and language consistency [2].
-   - *Stage 2 (Reasoning-Oriented RL):* Large-scale rule-based RL using **GRPO** with compiler and math verifiers to drive reasoning, exploration, and verification capabilities [2].
-   - *Stage 3 (Rejection Sampling & Multi-Domain SFT):* Generating synthetic reasoning data filtered by rule verifiers (~600k samples) merged with general-domain SFT data (~200k samples for writing, safety, and roleplay) [2].
-   - *Stage 4 (Final Multi-Scenario RL):* Combining rule-based verifiers for reasoning with human preference reward models to ensure safety, helpfulness, and harmlessness across all tasks [2].
+---
+
+### Integrated Post-Training Workflows
+
+Modern state-of-the-art models do not treat these methods as mutually exclusive. A representative modern post-training architecture—exemplified by systems like DeepSeek-R1—combines these approaches into an integrated sequence [4]:
+
+1. **Initial Support Expansion (SFT):** The base model is briefly fine-tuned on formatted demonstrations to teach syntax, prompt conditioning, and tagging conventions [1][4].
+2. **Exploration and Reasoning Expansion (RLVR with GRPO):** The model undergoes large-scale on-policy RL using deterministic verification to autonomously scale chain-of-thought capabilities, self-reflection, and mathematical correctness [3][4].
+3. **Consolidation and Rejection Sampling (SFT):** The most accurate, coherent reasoning rollouts discovered during RL are curated and mixed with broad instruction data for a secondary SFT phase to restore linguistic consistency [4].
+4. **Final Preference Alignment (DPO / Short-Cycle RLHF):** A final alignment pass over a limited step budget polishes conversational safety, formatting tone, and human preference adherence without triggering reward hacking [4].
 
 ## Sources
 
-[1] [2407.21783] The Llama 3 Herd of Models. https://ar5iv.labs.arxiv.org/html/2407.21783
+[1] Large Language Model Post-Training: A Unified View of Off-Policy and On-Policy Learning. https://arxiv.org/html/2604.07941
 
-[2] DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning. https://arxiv.org/html/2501.12948v1
+[2] A Comprehensive Survey of Direct Preference Optimization: Datasets, Theories, Variants, and Applications. https://arxiv.org/html/2410.15595v3
 
-[3] Is DPO Superior to PPO for LLM Alignment? A Comprehensive Study. https://arxiv.org/html/2404.10719v1
+[3] Understanding GRPO: PPO without the critic. https://huggingface.co/blog/garg-aayush/derive-grpo-loss
 
-[4] Understanding GRPO: PPO without the critic. https://huggingface.co/blog/garg-aayush/derive-grpo-loss
+[4] DeepSeek-R1 incentivizes reasoning in LLMs through reinforcement learning | Nature. https://nature.com/articles/s41586-025-09422-z
 
-[5] [2308.10792] Instruction Tuning for Large Language Models: A Survey. https://arxiv.org/abs/2308.10792
+[5] Post-Training LLMs: When to Use SFT, DPO, PPO, and GRPO. https://saketv.substack.com/p/post-training-llms-when-to-use-sft
+
+[6] A Guide to Reinforcement Learning Post-Training for LLMs: PPO, DPO, GRPO, and Beyond. https://huggingface.co/blog/karina-zadorozhny/guide-to-llm-post-training-algorithms

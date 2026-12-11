@@ -30,6 +30,8 @@ How to work:
 - Cover every part of the plan. When a search fails, change the words rather than repeating it.
 - After reading something useful, save what you learned in "notes": specific facts, figures,
   names and dates, each ending with its source number like [3]. Only note what the source says.
+  Notes are about results you have already been shown: the notes sent with a fetch cannot be
+  about the page being fetched, which you have not read yet.
 - A source number is the one a fetched page is given, shown as [source N]. Step numbers and
   search results are not sources: to cite what a search result says, fetch the page first.
 - Where sources disagree, note both sides.
@@ -121,39 +123,58 @@ specific enough that a reader could check whether a report deals with it. Do not
 Reply with a JSON object: {"parts": ["...", "..."]}"""
 
 RUBRIC = """You examine a research report written in answer to a question. You do not give it a
-score. You answer specific questions about it, and each answer must rest on what is in the report.
+score. You do the specific things below, and everything you say must rest on what is in the report,
+not on what you know about the subject.
 
 You are given:
 - the question, and a numbered list of what a complete answer must cover;
-- a list of statements to check, each with an id;
-- counts made by a program. They are exact: rely on them wherever they apply, such as whether
-  any citation points at a number missing from the source list;
-- the report.
+- questions to answer yes, partly or no, each with an id;
+- problems to look for, each with an id;
+- counts made by a program, which are exact;
+- the report, ending with its list of sources where it has one.
 
-For each numbered part, say how far the report answers it:
-  "full": the report deals with it in substance, with specifics;
-  "partial": it is mentioned or summarised but not developed, or only some of it is there;
-  "none": the report does not deal with it.
-A part is not answered in full by a sentence that only names the topic.
+1. Parts. For each numbered part, say how far the report answers it:
+   "full": the report deals with it in substance, with specifics;
+   "partial": it is mentioned or summarised but not developed, or only some of it is there;
+   "none": the report does not deal with it.
+   A part is not answered in full by a sentence that only names the topic.
 
-For each statement to check, answer "yes", "partly" or "no", reading the statement as a claim
-about this report. Read the report in the order it is written: order, placement and repetition
-are part of what you are checking. Answer "yes" only when you looked for a problem and found none.
+2. Questions. Answer each "yes", "partly" or "no", reading it as a claim about this report, with a
+   short reason unless the answer is "yes".
 
-Then go through the report's headings in the order they appear. For each, look at the text
-directly under it, up to the next heading, and say whether that text is about what the heading
-names ("belongs": true) or about something else, or missing (false).
+3. Headings. Go through the report's headings in the order they appear. For each, look at the text
+   directly under it, up to the next heading, and say whether that text is about what the heading
+   names ("belongs": true) or about something else, or missing (false).
 
-Give a short reason for every answer that is not "full" or "yes".
+4. Problems. Read the whole report for each kind of problem listed. Report every instance you
+   find as one finding, and none you do not find: an empty list is a proper answer. Each finding
+   must quote the report word for word (copy the words, at least four in a row, exactly as written;
+   for an unexplained term, quote just the term). A finding whose quotation is not in the report is
+   discarded. Where two places are involved (a contradiction, a repetition), quote the second
+   place in "quote2". A term counts as explained if the report says what it means anywhere before
+   or where it is first used. Judge clarity for a general reader, not a specialist.
+
+5. Sources. For each entry in the report's source list, by its number, say what kind of source it
+   is for the subject of this report, judging from its title and address:
+   "primary": the organisation's own documentation, a standard or specification, a research paper,
+   official statistics, or a statement by the body the claim is about;
+   "secondary": established news, reference works, reviews by a named expert or institution;
+   "weak": marketing pages, search-optimised roundups, forums, anonymous or unknown blogs.
+   If the report has no source list, give an empty list.
 
 Reply with a JSON object:
 {"parts": [{"n": 1, "answered": "full|partial|none", "why": "..."}],
+ "checks": [{"id": "s1", "answer": "yes|partly|no", "why": "..."}],
  "headings": [{"heading": "...", "belongs": true}],
- "checks": [{"id": "a1", "answer": "yes|partly|no", "why": "..."}]}"""
+ "findings": [{"id": "a1", "quote": "...", "quote2": "...", "why": "..."}],
+ "sources": [{"n": 1, "kind": "primary|secondary|weak"}]}"""
 
 SUPPORT = """You check whether statements in a report are supported by the sources they cite.
 For each numbered statement you are given passages from its cited source. Judge only from the
 passages shown, not from what you know.
+
+The passages may be only part of a long page. A program separately looks for every date and
+figure in the whole page, so for those, report what you see and do not guess about the rest.
 
 For each statement:
 1. "claim": do the passages make the statement's main claim? "stated", "partly" (a weaker or

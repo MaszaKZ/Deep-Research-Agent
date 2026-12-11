@@ -1,152 +1,122 @@
-For a small engineering team building a document question-answering (Q&A) or Retrieval-Augmented Generation (RAG) product, the open-source vector database landscape balances three core constraints: retrieval feature depth, scaling ceiling, and ongoing DevOps operational burden [1][7]. 
+For a small team building a document question-answering (Q&A) product, **Qdrant** offers the best overall balance of out-of-the-box retrieval-augmented generation (RAG) features, resource efficiency, and low operational overhead. It provides native hybrid search (dense vectors combined with sparse BM25/SPLADE), payload-aware pre-filtering, and tenant-isolated querying in a single Rust binary with built-in snapshot and monitoring APIs [1][2][5][6][12]. 
 
-* **Qdrant** represents the sweet spot for production: it provides dense and sparse hybrid retrieval (BM25), advanced quantization, and rich payload filtering in a single Rust binary or container with zero external dependencies, easily handling tens of millions of document chunks on a modest single node [1][2][7].
-* **Chroma** offers the lowest friction for early prototyping and local development, embedding directly into Python applications (`pip install chromadb`), but it lacks native advanced quantization, on-disk ANN indexing, and mature clustering for large-scale multi-tenant production [1][7][8].
-* **Milvus** provides the highest scale ceiling (billions of vectors) and rich index choices (HNSW, DiskANN, SCANN, GPU), but its distributed architecture requires significant infrastructure (etcd, MinIO/S3, and message brokers) that imposes high operational overhead on a small team without dedicated DevOps engineers [1][7].
+**Chroma** is the fastest path to an embedded proof-of-concept due to its lightweight `pip install` setup, but its open-source version currently lacks native server-side hybrid search fusion and exhibits lower throughput, higher memory consumption, and multitenancy limits at scale [1][2][7][11]. 
+
+**Milvus** is the highest-performing and most scalable engine for large, concurrent workloads, featuring native BM25 text functions and multi-vector rank fusion [3][4][11]. However, its distributed architecture—even in standalone mode—requires managing multiple infrastructure dependencies (etcd and MinIO/S3), strict hardware baselines (8–16 GB RAM minimum and NVMe drives), and mandatory memory pre-loading, introducing substantial operational burden for a lean engineering team [1][2][9][10].
 
 ---
 
-### Core Feature Comparison for Document Q&A and RAG
+### Architecture and Minimal Deployment Footprint
 
-Document Q&A pipelines require more than raw vector nearest-neighbor search. Effective pipelines demand hybrid search (combining semantic dense vectors with keyword/BM25 matching for domain-specific acronyms or exact part numbers), payload filtering (metadata by user, project, or access control level), and robust multi-tenancy [4][5][7].
-
-| Feature Category | Chroma | Qdrant | Milvus |
+| Database | Architecture & Runtime | Minimal Production Deployment | In-Memory / Local Mode |
 | :--- | :--- | :--- | :--- |
-| **Primary Implementation Core** | Rust core with Python-first API [1][2] | Rust [1][7] | Go and C++ [1][7] |
-| **License** | Apache 2.0 [1][2] | Apache 2.0 [1][2] | Apache 2.0 [1][2] |
-| **Hybrid Search & BM25** | Dense, sparse, and hybrid search via Reciprocal Rank Fusion (RRF); `SparseVectorIndexConfig` automated generation in newer/cloud releases [1][6] | Dense and sparse vectors with RRF, weighted RRF, or DBSF; native BM25 scoring directly on full-text payloads [1][5] | Native engine-level BM25 generating sparse vectors; dense + sparse fusion with RRF or weighted score rankers [1][4][7] |
-| **Metadata / Payload Filtering** | Basic metadata filtering on key-value pairs [1][8] | Advanced filter-aware HNSW payload indexing (keyword, numeric, UUID, geo, full-text) [1][2][7] | Advanced scalar filtering and expression evaluation over structured schema fields [1][8] |
-| **Multi-Tenancy Mechanisms** | Collection-level multi-tenancy [7] | Collection-level, payload tenant flags, user-defined shard keys, and shard promotion [1][2][7] | Database, collection, partition, and dedicated partition keys (supporting millions of tenants) [1][2][7] |
-| **Index Types Supported** | HNSW (`hnswlib`), Sparse Vector index [6][7] | Custom HNSW, sparse inverted index [1][5][7] | HNSW, IVF, DiskANN, SCANN, RaBitQ, GPU (Knowhere) [1][2][7] |
+| **Chroma** | Rust core with Python-first API; SQLite metadata store [1][2] | Single container [1][2] | Yes (`pip install chromadb`) [1][2] |
+| **Qdrant** | Single compiled Rust binary [1][2] | Single container / single binary [1][2][11] | In-memory testing client (`:memory:`) [1][2] |
+| **Milvus** | Distributed Go/C++ microservices requiring metadata and storage engines [1][2] | 3 containers via Docker Compose (Milvus Standalone, etcd, MinIO) [9][10] | Milvus Lite (embedded Python) [1][2] |
+
+* **Chroma**: Chroma is designed around developer simplicity. Its open-source core pairs a Rust execution engine with a Python API, storing metadata in SQLite and vector segments on local disk [1][2]. It can run embedded inside an application process or as a single container [1][2].
+* **Qdrant**: Qdrant runs as a standalone, self-contained binary written in Rust without external dependencies [1][2]. A production single-node deployment requires only a single Docker container exposing REST (port 6333), gRPC (port 6334), and an integrated Web UI dashboard [11].
+* **Milvus**: Milvus uses a distributed microservices design [1][2]. Even its "Standalone" configuration requires running three distinct containers: `milvus-standalone`, `etcd` (for state coordination), and `MinIO` (for object and WAL storage backed by S3/MinIO APIs) [9][10]. It specifies an absolute minimum of 8 GB RAM (16 GB recommended) and requires low-latency NVMe drives for etcd fsync performance (<10 ms P99, >500 IOPS) [9].
 
 ---
 
-### Architecture and Operational Overhead
+### Core Document Q&A Features
 
-For small engineering teams, operational complexity directly dictates developer velocity. Vector databases vary from single-process embedded libraries to distributed cloud-native microservices [1][7].
+Document Q&A applications typically require hybrid search (keyword BM25 + dense semantic vectors), strict payload filtering (e.g., user/workspace permissions, document tags), and multitenancy to isolate customer documents [1][2][3][5].
 
-```
-Operational Complexity Profile:
+#### 1. Hybrid Search and Rank Fusion
+* **Qdrant**: Features native server-side hybrid queries via its Query API using the `prefetch` parameter [5]. It can simultaneously retrieve dense vectors, sparse vectors (BM25 or SPLADE), and full-text keyword searches on indexed payload fields [5][6]. Results can be fused server-side using Reciprocal Rank Fusion (RRF, including weighted RRF) or Distribution-Based Score Fusion (DBSF) [5][6]. It also supports multi-stage rescoring pipelines (such as Matryoshka Representation Learning, quantization rescoring, and ColBERT) [5].
+* **Milvus**: Natively supports multi-vector hybrid search fusing up to 10 vector fields per collection [4]. It can automatically generate and search sparse vectors directly from text using a built-in BM25 function (`FunctionType.BM25`) on analyzed VARCHAR text fields, or ingest external sparse vectors like SPLADE [3][4]. Milvus fuses candidates on the server using RRF or a Weighted Ranker [3][4]. However, Milvus requires the entire collection to be explicitly loaded into memory before it can be searched [3][4].
+* **Chroma**: Open-source Chroma provides a built-in BM25 sparse embedding function in Python (via `snowballstemmer`), TypeScript, and Rust, but executes tokenization on the client [7][8]. Its unified hybrid Search API with server-side RRF fusion was released first on Chroma Cloud, leaving open-source single-node support trailing [7][8]. Standard open-source Chroma queries rely on dense vector searches with basic `where_document` substring/regex filters rather than true ranked hybrid fusion [7][8].
 
-Chroma:      [1 Container / In-Process]  --> Zero external dependencies
-Qdrant:      [1 Container / Single Binary] --> Zero external dependencies (POSIX block storage)
-Milvus (SA): [3 Containers]              --> Milvus + etcd + MinIO/S3 (Min. 8GB RAM)
-Milvus (Cl): [8+ Containers / K8s]       --> Coordinators, Workers, etcd, MinIO, Pulsar/Kafka
-```
+#### 2. Metadata Filtering Execution
+* **Qdrant**: Implements inline, payload-aware filtering during the HNSW graph traversal [1][2]. This avoids the recall collapse common in post-filtering architectures and eliminates the latency penalties of standard pre-filtering [1][2].
+* **Milvus**: Applies scalar pre-filtering before vector retrieval across indexed scalar attributes [3][4].
+* **Chroma**: Historically relied on post-filtering, which can cause inconsistent result counts or recall degradation when queries encounter selective filters [1][2].
+
+#### 3. Multitenancy Models
+* **Qdrant**: Supports multitenancy via payload-based tenant ID indexing within shared collections, efficiently handling tens of thousands of individual tenants without cluster sprawl [1][2].
+* **Milvus**: Offers partitioning models including partition keys, manual partitions, or separate collections [1][2]. Partition keys automatically route tenant data within a single collection [1][2].
+* **Chroma**: Typically isolates tenants using separate collections. However, open-source Chroma encounters performance bottlenecks when scaling beyond several hundred collections [1][2].
+
+---
+
+### Scaling, Resource Utilization, and Performance
+
+Independent benchmarks on VectorDBBench (tested on a 12-core, 64 GB RAM CentOS 7 host) illustrate how each engine behaves under load:
+
+* **Ingestion and Throughput (QPS)**: Milvus (tested on v2.4.5) achieved the highest overall QPS, the lowest P99 latency, and high resource control [11]. Qdrant (tested on v1.11.5) demonstrated balanced throughput with high CPU and disk utilization under heavy loads, proving particularly strong on filtered query scenarios [11]. Chroma (v0.5.8.dev16) lagged behind both engines in QPS, data loading duration, and latency [11].
+* **Index Types and Memory Footprint**:
+  * **Milvus**: Supports a wide array of indexes (HNSW, IVF, DiskANN, and GPU CAGRA/RAFT) [1][2]. Because collections must be loaded into memory prior to querying, memory overhead can become steep if dataset sizes grow quickly unless disk-backed indexes (DiskANN) are deployed [1][2][3][4].
+  * **Qdrant**: Employs an HNSW index alongside multiple quantization options—scalar, product, and binary quantization [1][2]. Quantization drastically lowers RAM consumption while retaining high recall [1][2].
+  * **Chroma**: Relies primarily on in-memory HNSW (via hnswlib or its newer Rust engine) and relies heavily on RAM [1][2]. Benchmarks show high memory consumption over sustained runs, and the engine typically struggles to maintain stability beyond 5–10 million vectors [1][2][11].
+
+---
+
+### Day-2 Operational and Maintenance Overhead
+
+For small engineering teams without dedicated Site Reliability Engineers (SREs), maintenance complexity is a primary decision factor.
 
 #### Chroma
-* **Deployment Model:** Runs in-process via Python (`chromadb.Client()`) or as a standalone single container (`chromadb/chroma`) [1][7].
-* **External Dependencies:** Zero external dependencies [1]. Metadata and vector storage are backed by SQLite/DuckDB and Rust/HNSW [7].
-* **Maintenance & Backups:** Routine maintenance requires a few hours per month for monitoring and version bumps [1]. Backup is accomplished by copying the persistent data volume or local folder [1][7].
-* **Observability:** Basic logging; does not include built-in Prometheus scraping endpoints [7].
+* **Ease of Use**: Minimal setup; runs directly inside Python applications or as a single container [1][2].
+* **Backup & Restore**: Persists data to a directory holding `chroma.sqlite3` and segment files [1][2]. Consistent backups generally require taking filesystem or persistent-volume snapshots while writes are paused, or using community snapshot scripts [1][2].
+* **Operational Quirks**: Benchmarking notes indicate that resetting or dropping collections across dimension changes can require specific configuration flags (e.g., `ALLOW_RESET=TRUE`) to avoid runtime crashes [11].
 
 #### Qdrant
-* **Deployment Model:** Shipped as a single compiled Rust binary or a single Docker container [1][2][7]. Scalable horizontally via its internal Raft consensus implementation without needing external coordination brokers [1][7].
-* **External Dependencies:** Zero external dependencies (requires POSIX-compliant block storage for persistence) [1].
-* **Maintenance & Backups:** Minimal maintenance footprint (a few hours per month) [1]. It includes a built-in HTTP Snapshot API for creating and restoring collection point-in-time state without shutting down the service [1][7].
-* **Observability:** Exposes built-in Prometheus metrics out of the box via `/metrics` [7].
+* **Ease of Use**: Low operational footprint; single Rust binary with integrated REST, gRPC, and an embedded administrative Web UI [11].
+* **Backup & Restore**: Built-in HTTP snapshot engine [12]. Operators can trigger storage-level snapshots (`POST /snapshots`) or collection-level snapshots (`POST /collections/{name}/snapshots`) with an optional `wait=false` flag to generate backups asynchronously in the background [12]. Snapshots can be downloaded as standard archives and restored via API endpoints (`POST /collections/{name}/snapshots/recover`) or uploaded directly [12].
+* **Observability**: Exposes standard Prometheus `/metrics` endpoints for health monitoring and provides a telemetry API (`GET /telemetry`) [12].
 
 #### Milvus
-* **Deployment Model:** Offers two primary self-hosted modes:
-  * **Milvus Standalone:** Minimum of 3 containers managed via Docker Compose (Milvus core, etcd for metadata state coordination, and MinIO/S3 for object chunk storage) [1].
-  * **Milvus Distributed:** Microservice cluster requiring Kubernetes and the Milvus Operator, breaking execution into proxies, coordinators, and streaming/query/data worker nodes [1]. Milvus 3.0 (released July 2026) introduced an embedded write-ahead log named Woodpecker backed by object storage, removing the mandatory external Kafka/Pulsar broker requirement for Standalone, though cluster operations remain heavy [1].
-* **External Dependencies:** etcd, MinIO/S3 object storage, and message/log infrastructure (Kafka, Pulsar, or Woodpecker) [1].
-* **Maintenance & Backups:** Standalone requires roughly half a day per month once tuned; a distributed Milvus Kubernetes cluster constitutes a part-time to full-time engineering responsibility [1]. Backups cannot be taken via simple folder copy; they require the standalone `milvus-backup` CLI tool coordinated across etcd and object storage [1][7].
-* **Observability:** Native Prometheus scraping endpoints (`:9091/metrics`), official Grafana dashboards, and Jaeger distributed tracing [7].
+* **Ease of Use**: Moderate-to-high operational footprint. Requires maintaining three separate services (`milvus-standalone`, `etcd`, `MinIO`) in Docker Compose, managing Docker networking, and ensuring correct volume mounts [9][10].
+* **Storage and Disk Requirements**: Uses the Woodpecker Write-Ahead Log (WAL) backed by MinIO/S3 [9][10]. The underlying storage must meet rigorous I/O requirements; etcd fsync latency spikes can cause cluster instability if not hosted on high-performance NVMe storage [9].
+* **Tooling & Troubleshooting**: Day-2 operations require external ecosystem utilities, such as the `Milvus Backup` tool for snapshotting and `Birdwatcher` (a dedicated CLI tool) to inspect and repair etcd metadata states, alongside the Attu Web UI and Prometheus metrics [10].
 
 ---
 
-### Resource Footprint and Scaling Profiles
+### Feature and Operational Comparison
 
-A small team needs to evaluate hardware consumption (RAM/CPU) as document chunks grow from tens of thousands to millions [7].
-
-| Performance & Sizing Metric | Chroma | Qdrant | Milvus |
+| Capability / Attribute | Chroma | Qdrant | Milvus |
 | :--- | :--- | :--- | :--- |
-| **Baseline Standalone RAM Required** | Minimal (< 1 GB) [1] | Minimal (~ 1–2 GB baseline) [1] | 8 GB minimum (Standalone); 32 GB+ (Distributed) [1] |
-| **RAM per 1M Vectors (768-dim)** | ~3.5 GB [7] | ~2.5 GB (uncompressed) [7] | ~3.0 GB [7] |
-| **Quantization Capabilities** | Lacks native advanced quantization controls [1][7] | Scalar (4x reduction), Binary (up to 32x), Product (up to 64x), TurboQuant [1][2] | Scalar quantization, RaBitQ, multi-precision compression [1][2] |
-| **Disk-Based Vector Indexing** | No native on-disk ANN index (loads index to memory) [7] | On-disk payload storage and memory-mapped (`mmap`) vector indexes [1][7] | Native DiskANN support and object storage streaming [1][7] |
-| **Insert Throughput** | ~5,000 vectors/sec [7] | ~30,000 vectors/sec [7] | ~50,000 vectors/sec [7] |
-| **Query Latency (p99, 1M vectors)** | ~15 ms [7] | ~5 ms [7] | ~5 ms [7] |
-| **Concurrent Query Throughput (QPS)** | ~500 QPS [7] | ~3,000+ QPS [7] | ~5,000+ QPS [7] |
-| **Practical Scaling Ceiling** | ~1 Million vectors [7][8] | 1 Billion+ vectors [7][8] | 10 Billion+ vectors [7][8] |
-
-#### Scaling Transitions:
-* **< 1M Vectors (e.g., hundreds of documents to thousands of PDFs):** All three perform well. Chroma and Qdrant operate on single small VMs or local containers without noticeable memory overhead [7].
-* **1M to 100M Vectors:** Chroma begins hitting single-node memory and horizontal scaling barriers [7][8]. Qdrant scales efficiently on a single modest machine utilizing `mmap` vector files and scalar/binary quantization [1][7]. Milvus Standalone comfortably handles this scale but requires dedicated MinIO/etcd volume management and at least 8–16 GB RAM [1][7].
-* **> 100M Vectors:** Milvus distributed clustering or Qdrant distributed Raft-based clusters are necessary [7][8].
+| **Primary Language** | Rust core / Python API [1][2] | Rust [1][2] | Go / C++ [1][2] |
+| **External Dependencies** | None (embedded SQLite) [1][2] | None (self-contained) [1][2] | etcd + MinIO/S3 [9][10] |
+| **Hybrid Search** | Client-side BM25; native server RRF cloud-only [7][8] | Native dense + sparse (BM25/SPLADE) with RRF/DBSF [5][6] | Native multi-vector + BM25 text function with RRF [3][4] |
+| **Filtering Strategy** | Historically post-filtering; `where` & `where_document` [1][2][7] | Inline payload filtering during HNSW traversal [1][2] | Scalar pre-filtering [3][4] |
+| **Quantization Options** | Limited / Memory-dependent [1][2][11] | Scalar, Product, and Binary Quantization [1][2] | Scalar, IVF, DiskANN, GPU CAGRA [1][2] |
+| **Multitenancy Strategy** | Separate collections (bottlenecks past hundreds) [1][2] | Payload-based tenant indexing (tens of thousands) [1][2] | Partition keys, partitions, or collections [1][2] |
+| **Backup Mechanism** | Directory / volume archive (writes paused) [1][2] | Native collection & storage snapshots via API [12] | Dedicated Milvus Backup utility & MinIO snapshots [10] |
+| **Target Scale** | < 5–10M vectors [1][2] | 1M to tens of millions of vectors [1][2] | Tens of millions to billions of vectors [1][2] |
 
 ---
 
-### Developer Experience and AI Framework Integration
+### Recommendation Framework
 
-All three databases are "RAG-ready" with mature ecosystem connections, but their local ergonomics differ significantly [7][8].
-
-#### Local Prototyping
-* **Chroma:** The fastest setup in the Python ecosystem. Developers install it via `pip install chromadb` and can run an in-process client immediately without Docker, daemons, or separate processes [1][7].
-* **Qdrant:** Offers an in-memory or path-based local mode directly in the Python client (`QdrantClient(":memory:")` or `QdrantClient(path="path/to/db")`), or can be launched via a one-line Docker command [1][7].
-* **Milvus:** Provides `Milvus Lite` via `pip install pymilvus[milvus-lite]`, allowing in-process prototyping before migrating to a Standalone or Distributed Milvus instance [1].
-
-#### Framework Integrations
-All three vector databases provide first-class native connectors for core orchestration frameworks:
-* **LangChain:** Supported via `langchain-chroma`, `langchain-qdrant`, and `langchain-milvus` [7].
-* **LlamaIndex:** Native vector store connectors exist for all three (`ChromaVectorStore`, `QdrantVectorStore`, and `MilvusVectorStore`) [7].
-* **Haystack:** First-class integrations exist across the engines (e.g., `QdrantDocumentStore`, Milvus document stores) [7].
-
----
-
-### Managed Cloud Cost Comparison (Optional Alternative)
-
-If a small team opts out of self-hosting, managed serverless or dedicated cloud offerings provide an alternative path. For a baseline workload of **1,000,000 vectors (768 dimensions), 100k writes/month, and 50k queries/month**, costs diverge based on serverless vs. reserved resource models [1]:
-
-* **Chroma Cloud:** ~$2 to $5 / month (serverless pay-per-use) [1].
-* **Zilliz Cloud (Milvus Managed) Serverless:** ~$2 / month [1].
-* **Qdrant Cloud Standard:** ~$68.34 / month (reserved dedicated node: 1 vCPU, 8 GiB RAM, 32 GiB disk; offers consistent performance and eliminates cold starts) [1].
-* **Zilliz Cloud Dedicated:** From $126 / month [1].
-
----
-
-### Decision Framework for Small Teams
-
-```
-                     Is this a quick prototype / hackathon / local-only PoC?
-                                    /                         \
-                                 [YES]                       [NO]
-                                  /                             \
-                          Choose CHROMA               Will dataset exceed 100M+
-                     (Zero ops, pip install)         vectors or need GPU indexes?
-                                                            /           \
-                                                         [YES]          [NO]
-                                                          /                \
-                                                    Choose MILVUS     Choose QDRANT
-                                                 (Requires dedicated   (Single binary,
-                                                   DevOps bandwidth)   BM25+HNSW, low ops)
-```
-
-1. **Choose Chroma if:**
-   * You are building a hackathon entry, proof-of-concept, or early MVP with under 500k chunks [7][8].
-   * The team wants vector search embedded inside Python test runners or Jupyter notebooks without running any background services or containers [1][7].
-2. **Choose Qdrant if (Recommended for Production Document Q&A):**
-   * You are running a production RAG application requiring hybrid search (BM25 payload search + dense vector fusion) and strict tenant isolation [1][5].
-   * You want to scale to tens of millions of document chunks on a single low-cost virtual machine without managing external databases, message queues, or coordinator daemons [1][7].
-   * The team has little or no dedicated DevOps capacity and needs simple snapshot backups and a low-maintenance single container [1][7].
-3. **Choose Milvus if:**
-   * Your product is anticipated to quickly surpass 100 million to billions of vectors and demands multi-node Kubernetes clustering with disaggregated compute and storage [1][7][8].
-   * You require specialized enterprise indexing strategies such as DiskANN, SCANN, or hardware GPU acceleration via Knowhere [1][7].
-   * Your team has existing Kubernetes platform engineering bandwidth to maintain etcd, MinIO, backup tooling, and distributed worker nodes [1].
+1. **Choose Qdrant if**: The team needs a production-ready document Q&A engine with native hybrid search (dense + BM25), strict permission-based metadata filtering, and multi-tenant isolation, without the headache of managing distributed infrastructure. Its single-binary Rust design, built-in snapshot API, and quantization features provide the highest ROI for lean development teams [1][2][5][6][12].
+2. **Choose Chroma if**: The team is building a quick MVP, local prototype, or internal hackathon tool where running `pip install chromadb` inside a Python script saves development time, and dataset scale will remain strictly below a few million chunks [1][2][11].
+3. **Choose Milvus if**: The product expects massive scale (tens of millions to billions of vectors) with high concurrent query loads, requires GPU-accelerated indexing, or needs built-in server-side VARCHAR text-tokenization functions, and the team has the DevOps bandwidth to monitor and maintain MinIO, etcd, and WAL infrastructure [3][4][9][10][11].
 
 ## Sources
 
 [1] "Chroma vs Qdrant vs Milvus: Which Vector Database Fits Your Stage". https://resources.rework.com/tools/ai-data-infra/chroma-vs-qdrant-vs-milvus
 
-[2] Qdrant vs Milvus vs Weaviate vs pgvector (2026). https://vdf.ai/blog/qdrant-vs-milvus-vs-weaviate-vs-pgvector/
+[2] Qdrant vs Milvus vs Chroma: Open-Source Vector DBs for AI Apps in 2026 - Kanopy Labs. https://kanopylabs.com/blog/qdrant-vs-milvus-vs-chroma
 
-[4] Hybrid Search Vector Database: BM25 + Vectors | Milvus. https://milvus.io/solutions/hybrid-search
+[3] Hybrid Search Vector Database: BM25 + Vectors | Milvus. https://milvus.io/solutions/hybrid-search
 
-[5] Hybrid Search - Qdrant. https://qdrant.tech/documentation/search/text-search/hybrid-search/
+[4] Multi-Vector Hybrid Search | Milvus Documentation. https://milvus.io/docs/multi-vector-search.md
 
-[6] Sparse Vector Search Setup - Chroma Docs. https://docs.trychroma.com/cloud/schema/sparse-vector-search
+[5] Hybrid Queries - Qdrant. https://qdrant.tech/documentation/search/hybrid-queries
 
-[7] Vector Database Complete Comparison - Chroma, Milvus, Pinecone, Qdrant, Weaviate, pgvector. https://www.data-dynamics.io/en/blog/vector-database-comparison
+[6] Text Search - Qdrant. https://qdrant.tech/documentation/search/text-search
 
-[8] Vector Database for AI Compared: Milvus vs Qdrant vs Chroma vs pgvector (2026). https://yan-labs.github.io/vector-database-ai/
+[7] Search API Overview - Chroma Docs. https://docs.trychroma.com/cloud/search-api/overview
+
+[8] Chroma BM25 - Chroma Docs. https://docs.trychroma.com/integrations/embedding-models/chroma-bm25?lang=typescript
+
+[9] Requirements for Installing Milvus Standalone | Milvus Documentation. https://milvus.io/docs/prerequisite-docker.md
+
+[10] Run Milvus with Docker Compose (Linux) | Milvus Documentation. https://milvus.io/docs/install_standalone-docker-compose.md
+
+[11] 开源向量数据库性能对比: Milvus, Chroma, Qdrant - Zilliz 向量数据库. https://zilliz.com.cn/blog/Performance-comparison-of-open-source-vector-databases
+
+[12] Create a snapshot (storage) | Qdrant | API Reference. https://api.qdrant.tech/api-reference/snapshots/create-full-snapshot

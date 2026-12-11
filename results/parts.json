@@ -38,5 +38,159 @@
   "Quantify the overall change for each provider or model category, noting differences, exceptions, and changes in model capability.",
   "Explain how factors such as inference efficiency, hardware costs, competition, and provider strategy may have influenced prices, distinguishing evidence from speculation.",
   "Identify comparability limits, including model replacements, context-length tiers, discounts, and other pricing terms that affect the trend."
+ ],
+ "What are the main technologies for long-duration grid energy storage (pumped hydro, flow batteries, compressed air, iron-air batteries and thermal storage), and how do they compare on maturity, cost and deployed capacity as of 2026?": [
+  "Explain how pumped hydro stores and releases electricity, and report its maturity, costs and deployed capacity as of 2026.",
+  "Explain the main flow-battery technologies and report their maturity, costs and deployed capacity as of 2026.",
+  "Explain compressed-air energy storage, including its main variants, and report its maturity, costs and deployed capacity as of 2026.",
+  "Explain iron-air batteries and report their maturity, costs and deployed capacity as of 2026, distinguishing operating projects from announced ones.",
+  "Explain the main types of thermal storage relevant to the grid and report their maturity, costs and deployed capacity as of 2026.",
+  "Compare the technologies across maturity, cost and deployed capacity using consistent units and boundaries where possible, and identify important data limitations, such as differences between power and energy capacity or between electricity storage and heat-only storage."
+ ],
+ "What are the main families of post-quantum cryptography (lattice-based, hash-based and code-based schemes), which algorithms has NIST standardized, and how far has adoption gone in TLS, SSH and major web browsers?": [
+  "Explain the principles, security assumptions, and main uses of lattice-based cryptography, with representative schemes.",
+  "Explain the principles, security assumptions, and main uses of hash-based cryptography, with representative schemes.",
+  "Explain the principles, security assumptions, and main uses of code-based cryptography, with representative schemes.",
+  "Identify the post-quantum algorithms NIST has standardized, their families and purposes, and distinguish finalized standards from algorithms merely selected or under consideration.",
+  "Assess adoption in TLS, including standardized or deployed mechanisms, hybrid key exchange, and major client and server deployments.",
+  "Assess adoption in SSH, including available mechanisms, hybrid key exchange, and support or default use in major implementations.",
+  "Assess adoption in major web browsers, distinguishing implemented support, default enablement, and actual use when connecting to compatible servers.",
+  "State the timeframe of the adoption assessment and identify significant limitations or gaps in deployment across the protocols and browsers."
+ ],
+ "What are the main metal additive manufacturing processes (laser powder bed fusion, electron beam melting, directed energy deposition and binder jetting), and what materials, part sizes and industries is each one used for?": [
+  "Explain laser powder bed fusion and identify its common materials, typical part sizes and industries of use.",
+  "Explain electron beam melting and identify its common materials, typical part sizes and industries of use.",
+  "Explain directed energy deposition and identify its common materials, typical part sizes and industries of use.",
+  "Explain binder jetting for metals and identify its common materials, typical part sizes and industries of use."
+ ],
+ "What are the main methods of mechanistic interpretability for large language models (probing, circuit analysis, sparse autoencoders and attribution methods), and what are the known strengths and limits of each?": [
+  "Explain how probing is used to study LLM representations, and assess its main strengths and limitations.",
+  "Explain how circuit analysis identifies and studies computational pathways in LLMs, and assess its main strengths and limitations.",
+  "Explain how sparse autoencoders are used to analyze LLM representations, and assess their main strengths and limitations.",
+  "Explain how attribution methods are used to connect model components or inputs to outputs, and assess their main strengths and limitations."
+ ],
+ "For a city transit agency replacing a diesel bus fleet, how do battery-electric, hydrogen fuel cell and compressed natural gas buses compare on purchase and lifetime cost, range, refuelling or charging infrastructure and emissions?": [
+  "Compare the purchase price of battery-electric, hydrogen fuel cell and compressed natural gas buses on a comparable vehicle basis.",
+  "Compare lifetime costs, including energy, maintenance, major component replacement, infrastructure and any relevant incentives, stating the time horizon and assumptions.",
+  "Compare typical operating ranges and how factors such as weather, terrain, passenger load and vehicle age affect them.",
+  "Compare the charging or refuelling infrastructure each option requires, including installation, capacity, refuelling time and operational implications.",
+  "Compare greenhouse-gas emissions at the tailpipe and across the fuel or electricity lifecycle, including the effects of energy sources.",
+  "Compare local air-pollutant emissions and identify any relevant differences in noise or other local environmental impacts."
+ ],
+ "For a company of about 50 engineers running containerized web services, how do Kubernetes, HashiCorp Nomad and Amazon ECS compare on features, operating effort, cost and vendor lock-in?": [
+  "A common comparison scenario for a 50-engineer company running containerized web services, including workload scale and the deployment options being compared.",
+  "Comparison of core capabilities: scheduling, service discovery, networking, scaling, load balancing, health checks and rolling deployments.",
+  "Comparison of security, observability, ecosystem integrations and support for the company’s likely development workflows.",
+  "Operating effort for each option, including setup, infrastructure management, upgrades, troubleshooting and the skills or staffing needed; distinguish managed and self-managed choices where relevant.",
+  "Cost comparison under explicit, consistent assumptions, covering infrastructure, platform fees or licensing, supporting services and engineering time.",
+  "Vendor lock-in and portability, including dependence on a cloud provider or proprietary platform, portability of configurations and workloads, and migration effort.",
+  "The main trade-offs and circumstances in which each option would be a suitable choice for this company."
+ ],
+ "For a row-crop farm in a semi-arid region, how do drip, center-pivot sprinkler and furrow (flood) irrigation compare on water use efficiency, installation and running cost, labor and crop yield?": [
+  "The farm, crop, soil, water-supply and climate assumptions needed to make the three systems comparable in a semi-arid region.",
+  "How drip, center-pivot sprinkler and furrow irrigation compare in water use efficiency, including application losses and water used per unit of crop produced.",
+  "How the three systems compare in installation costs, including their principal equipment and infrastructure requirements.",
+  "How they compare in running costs, including pumping energy, maintenance and replacement costs.",
+  "How they compare in labor requirements for operation, monitoring and upkeep.",
+  "How they compare in crop yield, including how irrigation uniformity and water availability affect yield."
+ ],
+ "For a company buying durable carbon removal credits, how do direct air capture with storage, bioenergy with carbon capture and storage, biochar and enhanced rock weathering compare on price per tonne, permanence, verification and available supply?": [
+  "Define the four removal pathways and a common basis for comparing credits, including net tonnes of CO₂ removed and the relevant time frame.",
+  "Compare the price per tonne of net CO₂ removal for direct air capture with storage, bioenergy with carbon capture and storage, biochar, and enhanced rock weathering, including meaningful price ranges and drivers.",
+  "Compare the expected duration of carbon storage for each pathway, including risks of reversal or leakage.",
+  "Compare how removals are measured, reported, and verified for each pathway, including major uncertainties and verification challenges.",
+  "Compare the supply of credits available to buyers for each pathway, distinguishing current availability from projected near-term supply and identifying major supply constraints."
+ ],
+ "What progress have the heavy-lift launch vehicles Starship, New Glenn, Vulcan Centaur and Ariane 6 made since the start of 2024, covering flights, failures, reuse milestones and first commercial or government payloads?": [
+  "Establish the status of each vehicle at the start of 2024 and the report’s cutoff date, so progress and current status can be assessed.",
+  "Trace Starship’s flights and outcomes since the start of 2024, including failures, recovery and reuse milestones, and first commercial or government payloads, if any.",
+  "Trace New Glenn’s flights and outcomes over the same period, including failures, recovery and reuse milestones, and first commercial or government payloads, if any.",
+  "Trace Vulcan Centaur’s flights and outcomes over the same period, including failures, recovery and reuse milestones, and first commercial or government payloads, if any.",
+  "Trace Ariane 6’s flights and outcomes over the same period, including failures, recovery and reuse milestones, and first commercial or government payloads, if any."
+ ],
+ "Which obligations of the EU Artificial Intelligence Act have come into application since it entered into force in August 2024, and what guidance, codes of practice and timetable changes has the European Commission published since then?": [
+  "Establish the Act’s entry-into-force date, its original phased application timetable, and the report’s as-of date.",
+  "Identify each set of obligations that has become applicable since entry into force, with its application date, the actors affected, and the conduct required or prohibited.",
+  "Distinguish obligations already in application from provisions that are in force but not yet applicable, including relevant exceptions or transitional arrangements.",
+  "Identify the European Commission’s published guidance, giving its publication date, subject, intended audience, and legal status.",
+  "Identify relevant codes of practice published or endorsed by the Commission, including their scope, status, intended participants, and relationship to legal obligations.",
+  "Describe timetable changes announced or adopted since entry into force, comparing original and revised dates and distinguishing binding changes from proposals.",
+  "Provide sources for the Act, applicable obligations, Commission publications, codes, and timetable developments."
+ ],
+ "How has the rollout of the malaria vaccines RTS,S and R21 in African countries progressed since the World Health Organization recommended R21 in October 2023, and what do published results say about uptake, supply and impact?": [
+  "The status of RTS,S rollout and the WHO recommendation for R21 as of October 2023, providing a baseline for subsequent progress.",
+  "The timeline and country-by-country progress of RTS,S and R21 introductions since October 2023, distinguishing launches from planned rollouts.",
+  "Published results on vaccine uptake and coverage, including doses delivered, completion of recommended schedules and differences across countries or populations.",
+  "Available supply of each vaccine, including production, allocations, deliveries and reported supply constraints.",
+  "Published evidence on the vaccines’ impact on malaria cases, severe illness and deaths, distinguishing observed results from projections.",
+  "The limitations of the available rollout, uptake, supply and impact evidence, including reporting dates and gaps."
+ ],
+ "What has changed since the start of 2023 in the central bank digital currency projects of the euro area, China, India and the United States, and what stage is each one at today?": [
+  "The euro area's digital euro project at the start of 2023, its significant subsequent developments, and its current stage.",
+  "China's digital yuan project at the start of 2023, its significant subsequent developments, and its current stage.",
+  "India's digital rupee project at the start of 2023, its significant subsequent developments, and its current stage.",
+  "The state of US central bank digital currency work at the start of 2023, significant subsequent developments, and its current stage.",
+  "A dated comparison of the four efforts, distinguishing research, pilots, preparation, and actual issuance or deployment, as applicable."
+ ],
+ "How does an alternating-current power grid keep its frequency stable, and how do grid-forming inverters and battery systems replace the inertia that large spinning generators used to provide?": [
+  "The relationship between grid frequency and the balance of electrical generation and demand, including what causes frequency deviations.",
+  "How the rotating inertia of conventional generators affects frequency immediately after a disturbance, and its limits as a stabilizing mechanism.",
+  "The roles and timescales of frequency-control measures, from immediate response through primary, secondary, and longer-term balancing.",
+  "How grid-forming inverters establish and maintain an AC voltage waveform and coordinate with other resources on the grid.",
+  "How inverter controls emulate or replace aspects of rotational inertia and provide fast frequency support, including the distinction between inertia and fast frequency response.",
+  "How battery systems supply or absorb power for frequency support, including the roles of their inverters, energy capacity, and state of charge.",
+  "The practical limits and system-level requirements of replacing spinning inertia with inverter-based resources, including coordination, reliability, and sustained energy supply."
+ ],
+ "How does wastewater surveillance for infectious diseases such as COVID-19, influenza and polio work, from sampling and laboratory analysis to normalizing and interpreting the results, and what are its main limitations?": [
+  "The purpose of wastewater surveillance and how infected people shed detectable disease markers into wastewater.",
+  "Where, when and how wastewater samples are collected, including how sampling choices affect the population represented.",
+  "How samples are processed and analyzed in the laboratory to detect and quantify pathogens such as SARS-CoV-2, influenza viruses and poliovirus, including quality controls.",
+  "How laboratory measurements are normalized, including the roles of wastewater flow, population estimates and fecal-strength markers.",
+  "How normalized results are interpreted over time and across locations, including their relationship to infections and clinical surveillance data.",
+  "The main technical and environmental limitations, such as variable shedding, dilution, degradation, sampling variability and laboratory uncertainty.",
+  "The limits of coverage and inference, including unsewered populations and the difficulty of determining individual cases or precise prevalence from wastewater results."
+ ],
+ "How do the US Federal Reserve and the European Central Bank steer short-term market interest rates in a system with ample reserves, and what roles do interest on reserves, repo and reverse repo facilities and balance sheet size play?": [
+  "Define an ample-reserves system and explain how it affects the relationship between reserve supply and short-term market rates.",
+  "Describe how the Federal Reserve and ECB set their policy rates and transmit them to the short-term rates they seek to steer.",
+  "Explain the role of interest paid on reserves in each system, including which institutions receive it and how it influences market rates.",
+  "Explain how each central bank’s repo and reverse repo facilities operate, including their counterparties, collateral, and roles in setting or reinforcing rate boundaries.",
+  "Explain how the size and composition of each central bank’s balance sheet affect reserve availability and rate control, including what happens as reserves become less ample.",
+  "Compare the two operating frameworks, including differences in facility access, rate transmission, and the importance of nonbank participants."
+ ],
+ "How does extreme ultraviolet lithography work in semiconductor manufacturing, including the light source, the mirror optics, the masks and the resists, and why is it so difficult and expensive to build?": [
+  "The overall EUV lithography process, from projecting a circuit pattern onto a wafer through developing the exposed pattern.",
+  "How EUV light is generated, including its wavelength, the light source and how the light is collected.",
+  "How reflective mirror optics guide and focus EUV light, and why the optical path requires a vacuum.",
+  "How EUV masks carry and reflect circuit patterns, including how mask defects are managed.",
+  "How EUV resists respond to exposure and development, and the factors affecting pattern resolution and variability.",
+  "The principal engineering challenges in producing, controlling and maintaining EUV light, optics, masks and precise wafer alignment.",
+  "Why these technical demands make EUV systems expensive to develop, manufacture and operate, including their effects on throughput and the supply chain."
+ ],
+ "How have solar photovoltaic module prices, the levelized cost of utility-scale solar electricity and lithium-ion battery pack prices changed from 2015 to 2025 according to IRENA, the IEA, BloombergNEF and Lazard, and where do these sources disagree?": [
+  "Solar photovoltaic module prices in 2015 and 2025, the changes between them, and which of the four sources report them.",
+  "The levelized cost of utility-scale solar electricity in 2015 and 2025, the changes between them, and which sources report it.",
+  "Lithium-ion battery pack prices in 2015 and 2025, the changes between them, and which sources report them.",
+  "The trends between the endpoints, including notable fluctuations, rather than only the net change over the decade.",
+  "Where IRENA, the IEA, BloombergNEF and Lazard disagree on comparable figures or trends, with the magnitude of those differences.",
+  "How differences in coverage and methodology affect comparisons, including geography, price definitions, units, inflation treatment, system assumptions and whether 2025 figures are observed estimates or forecasts; identify gaps in source coverage."
+ ],
+ "How did the share of battery-electric and plug-in hybrid cars in new car sales change each year from 2020 to 2025 in China, the European Union and the United States, according to the IEA and national or industry registration data?": [
+  "For China, report the annual shares of new car sales accounted for by battery-electric and plug-in hybrid cars from 2020 through 2025, including their combined share and year-to-year changes.",
+  "For the European Union, report the same annual shares and year-to-year changes for 2020 through 2025.",
+  "For the United States, report the same annual shares and year-to-year changes for 2020 through 2025.",
+  "Compare the three markets’ starting and ending shares and the main differences in their year-to-year trajectories.",
+  "Identify the IEA and relevant national or industry sources for the figures, noting any material differences between their estimates or gaps in the data.",
+  "Explain the definitions and comparability of the figures, including vehicle categories, sales versus registrations, the denominator, and the European Union’s geographic scope."
+ ],
+ "How did the mathematics and reading scores of 15-year-olds change between PISA 2012 and PISA 2022 for the OECD average, the United States, Finland, Japan and Estonia, and do the TIMSS and US NAEP results over the same period show the same trend?": [
+  "PISA mathematics and reading scores for the OECD average in 2012 and 2022, with the direction and size of each change.",
+  "The corresponding PISA scores and changes for the United States.",
+  "The corresponding PISA scores and changes for Finland.",
+  "The corresponding PISA scores and changes for Japan.",
+  "The corresponding PISA scores and changes for Estonia.",
+  "TIMSS mathematics trends over the closest available cycles, for the relevant participating education systems and grade levels; TIMSS does not assess reading.",
+  "US NAEP mathematics and reading trends over the closest available years, identifying the grade levels assessed.",
+  "A comparison of whether the TIMSS and NAEP trends agree with the PISA trends, accounting for statistical uncertainty and differences in assessment years, populations, subjects and comparability."
  ]
 }

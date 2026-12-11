@@ -13,7 +13,7 @@ Needs the `mcp` package (version 1 or 2), which the agent itself does not.
 import sys
 from datetime import datetime
 
-from . import config
+from . import config, llm
 from .tools import Tools, Workspace
 
 
@@ -23,6 +23,9 @@ def build(folder=None):
     except ImportError:
         from mcp.server.fastmcp import FastMCP as MCPServer   # mcp 1.x, the same class under its old name
 
+    # Searches made through this server may be paid (the search API), so it has a spending cap
+    # of its own: once reached, searches fall back to free scraping.
+    llm.usage.reset(limit=config.MAX_USD)
     tools = Tools(Workspace(folder or config.RUNS / f"{datetime.now():%Y%m%d-%H%M%S}-mcp"))
     server = MCPServer("deep-research-tools", log_level="WARNING",
                      instructions="Search the web, read pages one page at a time, and search a page already "

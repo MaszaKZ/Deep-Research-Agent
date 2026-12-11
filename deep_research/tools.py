@@ -1,7 +1,8 @@
 """The agent's tools, and the folder a run keeps its files in.
 
 Two tools reach the web: web_search returns titles, links and snippets;
-web_fetch reads a page. Every fetched document is saved whole to a file and
+web_fetch reads a page. Every fetched document is saved to a file (whole, up to 60 PDF pages
+or 8 MB, beyond which the saved text says it was cut) and
 shown one page at a time, and find_in_page searches the saved file by keyword,
 so a long document never has to be cut off or pushed whole into the prompt.
 
@@ -166,12 +167,19 @@ def _html_text(data, charset=None):
     return title, "\n".join(line for line in lines if line)
 
 
+PDF_PAGES = 60
+CUT_MARK = "[The saved copy of this document stops here."
+
+
 def _pdf_text(data):
     from pypdf import PdfReader
     reader = PdfReader(io.BytesIO(data))
-    pages = [p.extract_text() or "" for p in reader.pages[:60]]
+    pages = [p.extract_text() or "" for p in reader.pages[:PDF_PAGES]]
     title = (reader.metadata.title if reader.metadata else "") or ""
-    return title, "\n".join(pages)
+    text = "\n".join(pages)
+    if len(reader.pages) > PDF_PAGES:
+        text += f"\n{CUT_MARK} It has {len(reader.pages)} pages; the first {PDF_PAGES} were saved.]"
+    return title, text
 
 
 def _get(url):
@@ -229,6 +237,8 @@ def download(url):
         except LookupError:
             charset = None
         title, text = _html_text(data, charset)
+        if truncated:
+            text += f"\n{CUT_MARK} It is larger than {config.FETCH_MAX_BYTES // 1_000_000} MB; only that much was read.]"
     else:
         raise ValueError(f"is not text (content type {kind})")
     if len(text) < 200:
@@ -237,11 +247,47 @@ def download(url):
 
 
 def search(query, page=1):
-    """[{title, url, snippet}] from the first backend that answers. An empty
-    list means the search ran and found nothing; ValueError means no backend
-    could be reached."""
+    """[{title, url, snippet}]. An empty list means the search ran and found nothing;
+    ValueError means it could not be run at all.
+
+    The search API is asked first. If it fails, public search pages are scraped instead.
+    How each search was answered is counted in llm.usage.searches, so a run's record shows
+    whether its searches worked."""
+    from . import llm
+    count = lambda how: llm.usage.searches.__setitem__(how, llm.usage.searches.get(how, 0) + 1)
+    per, most = config.SEARCH_RESULTS, 25
+    if config.SEARCH_PROVIDER == "api":
+        # The API has no pages. Page 2 is the second eight of a larger search, which is asked
+        # for once and kept, so that looking at a later page is not billed again in full.
+        have, asked = _api_results.get(query, ([], 0))
+        want = min(most, per * page)
+        try:
+            if asked < want and len(have) >= asked:   # not yet asked for this many, and it had more to give
+                have, asked = llm.web_search(query, want), want
+                _api_results[query] = (have, asked)
+            hits = have[(page - 1) * per: page * per]
+            count("api" if hits else "none")
+            return hits
+        except llm.BudgetExceeded:
+            pass                       # the run's spending cap is reached: scraping is free
+        except Exception as e:         # the API failed: say why in the run's record, then scrape
+            llm.usage.search_error = f"{e.__class__.__name__}: {str(e)[:160]}"
+            count("api_failed")
+    try:
+        hits = _scrape(query, page)
+    except ValueError:
+        count("failed")
+        raise
+    count("scraped" if hits else "none")
+    return hits
+
+
+_api_results = {}   # query -> (results the search API gave, how many were asked for)
+
+
+def _scrape(query, page):
     from ddgs import DDGS
-    return _search_backends(lambda backend: DDGS().text(
+    return _search_backends(lambda backend: DDGS(timeout=config.SEARCH_TIMEOUT).text(
         query, max_results=config.SEARCH_RESULTS, page=page, backend=backend))
 
 
@@ -362,8 +408,12 @@ class Tools:
         if digest_wanted:
             digest = self._digest(s, text)
             if digest:
+                share = ("" if len(text) <= config.READER_CHARS else
+                         f"It was made from the opening and the passages nearest the question it was first "
+                         f"opened for, at most {config.READER_CHARS} of the {len(text)} characters; it says "
+                         "nothing of the rest. ")
                 return (f"[source {s['id']}] {s['title']}\n{s['url']}\n"
-                        f"Digest of the document ({len(text)} characters, {pages} pages of raw text). "
+                        f"Digest of the document ({len(text)} characters, {pages} pages of raw text). {share}"
                         f'find_in_page with source {s["id"]} searches its exact wording; '
                         f'web_fetch with "page": 1 shows the raw text.\n\n{digest}')
         page = min(page, pages)
@@ -396,7 +446,9 @@ class Tools:
         lines = self.ws.text(s["id"]).splitlines()
         hits = [i for i, line in enumerate(lines) if keyword.lower() in line.lower()]
         if not hits:
-            return f'"{keyword}" does not appear in source {s["id"]}.'
+            partial = (" Only the first part of this document was saved, so this says nothing about the rest."
+                       if CUT_MARK in lines[-1:] or any(CUT_MARK in line for line in lines[-2:]) else "")
+            return f'"{keyword}" does not appear in source {s["id"]}.{partial}'
 
         def clip(i, width=400):  # a line can be a whole document; show the part around the keyword
             line = lines[i]

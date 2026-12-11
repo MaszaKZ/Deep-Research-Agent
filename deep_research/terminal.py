@@ -37,6 +37,16 @@ DESCRIPTIONS = {
 }
 
 
+def _text(raw):
+    """Command output as text. Programs told to write UTF-8 do; the shell's own commands
+    write in the console's code page."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("oem" if os.name == "nt" else "latin-1", "replace")
+    return text.replace("\r\n", "\n")
+
+
 def never(command, why):
     """The approver when nobody is there to ask."""
     return "no"
@@ -58,7 +68,7 @@ class Terminal:
 
     # -- run_command ------------------------------------------------------
     def run_command(self, command):
-        decision, why = permissions.classify(command, self.workdir, self.allowed)
+        decision, why, program = permissions.classify_full(command, self.workdir, self.allowed, own=self.written)
         entry = {"command": command, "decision": decision, "why": why}
         self.log.append(entry)
         if decision == permissions.DENY:
@@ -69,8 +79,9 @@ class Terminal:
             answer = str(self.approve(command, why)).strip().lower()
             entry["answer"] = answer
             if answer == "always":
-                program, _ = permissions.program_of(permissions.split(command)[0])
-                self.allowed.add(program)
+                # for the program the question was about, and only where the question was "may it run"
+                if program and why.startswith("it runs"):
+                    self.allowed.add(program)
             elif answer != "yes":
                 return (f"Not run: the person did not approve this command ({why}). Take a different "
                         "approach that does not need it, or finish and report what could not be done.")
@@ -100,14 +111,14 @@ class Terminal:
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **extra)
         try:
             raw, _ = proc.communicate(timeout=config.COMMAND_SECONDS)
-            return proc.returncode, raw.decode("utf-8", "replace").replace("\r\n", "\n")
+            return proc.returncode, _text(raw)
         except subprocess.TimeoutExpired:
             if os.name == "nt":  # the shell's children too
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
             else:
                 os.killpg(proc.pid, signal.SIGKILL)
             raw, _ = proc.communicate()
-            return None, raw.decode("utf-8", "replace").replace("\r\n", "\n")
+            return None, _text(raw)
 
     # -- write_file -------------------------------------------------------
     def write_file(self, path, content):

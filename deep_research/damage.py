@@ -93,17 +93,28 @@ def check(question, report, workspace, support_k=8, log=print):
     for name, (damage, target) in DAMAGES.items():
         damaged = damage(report)
         if target == "statements supported":
-            before = base_support["supported"]
-            after = judge.support(damaged, workspace, k=support_k)["supported"]
-            others = {}
+            # Judge the statements the damage changed, before and after. A random sample holds
+            # mostly statements with no number in them, which the damage leaves alone.
+            old, new = judge.cited_statements(report), judge.cited_statements(damaged)
+            changed = [i for i, (a, b) in enumerate(zip(old, new)) if a[0] != b[0]] if len(old) == len(new) else []
+            if changed:
+                picked = random.Random(0).sample(changed, min(support_k, len(changed)))
+                before = judge.support(report, workspace, k=support_k, indices=picked)["supported"]
+                after = judge.support(damaged, workspace, k=support_k, indices=picked)["supported"]
+            else:
+                before = after = None
+            others = {"statements_changed": len(changed)}
         else:
             scores = judge.rubric(question, damaged, parts)
             before, after = base[target]["score"], scores[target]["score"]
             others = {c: scores[c]["score"] for c in judge.CRITERIA}
-        noticed = before is not None and after is not None and after < before
+        # A drop of one answer in one check is noise. It has to be a real one.
+        margin = 0.25 if target == "statements supported" else 0.5
+        noticed = None if before is None or after is None else before - after >= margin
         rows.append({"damage": name, "target": target, "original": before, "damaged": after,
                      "noticed": noticed, "all_scores": others})
-        log(f"{name}: {target} {before} -> {after} ({'noticed' if noticed else 'NOT noticed'})")
+        log(f"{name}: {target} {before} -> {after} "
+            f"({'could not be compared' if noticed is None else 'noticed' if noticed else 'NOT noticed'})")
     return rows, base, base_support
 
 
@@ -111,5 +122,5 @@ def table(rows):
     lines = ["| damage | score it should lower | original | damaged | noticed |", "|---|---|---|---|---|"]
     for r in rows:
         lines.append(f"| {r['damage']} | {r['target']} | {r['original']} | {r['damaged']} | "
-                     f"{'yes' if r['noticed'] else 'NO'} |")
+                     f"{'not compared' if r['noticed'] is None else 'yes' if r['noticed'] else 'NO'} |")
     return "\n".join(lines)

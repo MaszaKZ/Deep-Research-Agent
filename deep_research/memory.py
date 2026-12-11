@@ -29,6 +29,11 @@ def cited_ids(text):
     return sorted(ids)
 
 
+# A result that says the action did not work. Doing the same thing again is then a retry, not a loop.
+FAILED = re.compile(r"could not be reached|Choose another result|could not use that input|"
+                    r"^You already did exactly this|^No results for")
+
+
 @dataclass
 class Step:
     n: int
@@ -63,8 +68,9 @@ class Memory:
                    json.dumps(asdict(step), ensure_ascii=False, indent=1, default=str))
         return step
 
-    def note(self, items):
-        """Save notes. Returns those refused for citing a number that is not a fetched source."""
+    def note(self, items, strict=True):
+        """Save notes. Returns those refused for citing a number that is not a fetched source
+        (`strict`; off in task mode, where square brackets are as likely a printed list)."""
         if isinstance(items, str):
             items = [items]
         if not isinstance(items, list):
@@ -72,9 +78,10 @@ class Memory:
         known = {s["id"] for s in self.ws.sources}
         refused = []
         for item in items:
-            if not isinstance(item, str) or not item.strip() or item.strip() in self.notes:
+            same = lambda n: " ".join(n.lower().split())
+            if not isinstance(item, str) or not item.strip() or same(item) in {same(n) for n in self.notes}:
                 continue
-            if set(cited_ids(item)) - known:
+            if strict and set(cited_ids(item)) - known:
                 refused.append(item.strip())
             else:
                 self.notes.append(item.strip())
@@ -83,7 +90,8 @@ class Memory:
 
     def repeated(self, action, args):
         """The earlier step with the same action and input, if any."""
-        return next((s for s in self.steps if s.action == action and s.input == args), None)
+        return next((s for s in self.steps if s.action == action and s.input == args
+                     and not FAILED.search(s.observation)), None)
 
     def render(self):
         """The history as the model sees it: summaries of old groups, then recent steps."""

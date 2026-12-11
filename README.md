@@ -8,8 +8,12 @@ how good its reports are. Coursework for lecture 4.4 (LLM agents).
 1. **Plans.** The model writes a research plan; you confirm or change it.
 2. **Researches in a loop.** Each turn the model sees the question, the plan,
    its notes, its sources and its step history, and replies with one action:
-   - `web_search`: titles, links and snippets (DuckDuckGo through the `ddgs`
-     package, falling back to Bing, Yahoo and Google when DuckDuckGo does not answer)
+   - `web_search`: titles, links and snippets. It asks a search API first (OpenRouter's web
+     plugin, reached with the same key as the models), which returns each result's link, title
+     and text as data, so the snippet is the search engine's own words. If that fails it
+     scrapes public search pages through the `ddgs` package, which is free but refused often.
+     `DR_SEARCH_PROVIDER=scrape` uses only the free path. Each run's `run.json` counts how its
+     searches were answered.
    - `web_fetch`: read a page or PDF, one page of text at a time
    - `find_in_page`: keyword search inside a source already fetched
    - `finish`
@@ -23,7 +27,7 @@ if the model cannot be called to write it, the report is the gathered notes.
 
 | Problem | What the code does | Where |
 |---|---|---|
-| A page is too long | Saved whole to a file, shown a page at a time, searchable by keyword | `tools.py` |
+| A page is too long | Saved to a file, shown a page at a time, searchable by keyword. Only the first 60 pages of a PDF or 8 MB of a page are saved, and the saved text says so where it stops | `tools.py` |
 | A search response is verbose | Only title, link and snippet are kept; more results by page number | `tools.py` |
 | The history grows every step | Recent steps stay word for word; older steps are summarised in groups of five, in order, each once | `memory.py` |
 | A summary drops a detail | The agent saves facts with source numbers in notes that are never compressed (`scratchpad.md`) | `memory.py` |
@@ -79,7 +83,30 @@ pages, the notes, the report and what it cost.
 
 - **Checking the judge against damage:** `judge-check` damages a report by program in four
   ways (citations removed, second half removed, order scrambled, numbers changed) and shows
-  whether the score each should lower does fall. The result is in `results/judge_check.md`.
+  whether the score each should lower falls by a real margin. The saved result
+  (`results/judge_check.md`) shows the judge reacting to the first three and NOT to changed
+  numbers, so the statement check is not yet a tested measure of wrong figures.
+
+### What the scores cannot tell you
+
+These limits were found by review, and the results in `results/` should be read with them.
+
+- **No score has been compared with a person's.** `human_scores.csv` is empty. Until it is
+  filled in, every rubric number here is one model's opinion.
+- **The rubric is coarse and several of its checks never vary.** Each criterion is three or
+  four yes/partly/no answers. Across the 15 agent reports scored, five of the thirteen checks
+  were never answered "yes" (the Claude references fail the same ones), so clarity only ever
+  takes two values and accuracy cannot exceed 3.7.
+- **Five questions, one run each, cannot show a modest change.** One changed answer on one
+  report moves a five-report mean by about 0.13, which is the size of most differences between
+  the rounds in `results/`.
+- **The accuracy check asks the judge what it knows to be false**, which for recent events
+  tests the judge's memory as much as the report.
+- **The statement check sees passages, not always the page**, and a statement comes out
+  "partly" whether its unmentioned detail is right or wrong. About 70% of sampled statements
+  are "partly".
+- **Every saved run predates the latest fixes.** About half the page digests in those runs
+  were cut off by an output limit, which the results files now note.
 
 ## Task mode: a terminal, with permission control
 
@@ -98,16 +125,25 @@ model proposes is judged before it runs (`deep_research/permissions.py`):
 | ask | everything else, which includes running a program, installing a package and deleting a file | you see the command and the reason, and answer yes, no, or always for that program |
 | refuse | changing anything outside the folder, administrator rights, the network from the shell, another shell inside the command, reading secrets, sweeping deletes | never runs; the agent is told no and told not to try another route |
 
-`--allow python` approves a program in advance; it is still held to the refuse rules. With
-nobody at the keyboard, a command that needs approval is not run.
+`--allow python` approves a program in advance. That covers running its files (`python
+analyse.py`), not code or a module given on the command line (`python -c ...`), and it is still
+held to the refuse rules. Writing over a file that was in the folder before the agent started
+asks first. With nobody at the keyboard, a command that needs approval is not run.
+
+A command is read the way the shell that will run it reads it. On Windows that means only
+double quotes quote, `;` `,` and `=` count as spaces, and the `^` escape is refused, because an
+earlier version that read Windows command lines by POSIX rules let through commands hidden
+inside single quotes.
 
 Commands run in the working folder with an environment that has had every variable whose name
 suggests a secret taken out (the API key among them). Output is saved whole to
 `.agent/out-NNN.txt` in the folder, and the model is shown its start and end. A command is
 stopped after 60 seconds.
 
-This is a filter on the text of a command, not a sandbox. A program you approve can do whatever
-your account can do. What the filter gives is that nothing runs unseen and the common ways of
+This is a filter on the text of a command, not a sandbox, and it has been wrong before. A
+program you approve can do whatever your account can do, and a way of spelling a command that
+the filter does not know will get past it. Use it on a folder you can afford to lose, not as
+the only thing between an agent and your files. What the filter gives is that nothing runs unseen and the common ways of
 doing damage are stopped before you are asked.
 
 `examples/store_sales/` holds a small task for trying it: `make_data.py` writes a sales table
@@ -127,7 +163,7 @@ python -m venv .venv-frameworks
 python -m venv .venv-crewai
 .venv-crewai/Scripts/python -m pip install crewai -r requirements.txt
 
-.venv-frameworks/Scripts/python examples/frameworks/mcp_check.py     # the MCP server, no model, free
+.venv-frameworks/Scripts/python examples/frameworks/mcp_check.py     # the MCP server; uses free scraped search
 .venv-frameworks/Scripts/python examples/frameworks/run_all.py       # all three, a cent or so
 ```
 

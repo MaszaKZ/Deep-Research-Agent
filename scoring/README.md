@@ -14,6 +14,9 @@ Read each one and give it a whole number from 1 (poor) to 5 (excellent) on each 
 | clarity | Can a general reader follow each paragraph on one reading? |
 | structure | Does it open with a direct answer, and does each heading hold what it promises, in a sensible order? |
 
+The five agent reports are from the 25-question run on the final agent (`results/questions25.md`);
+none is cut off.
+
 Score before looking at the judge's scores in `results/summary.md`. A row left blank is skipped,
 so you can score a few and stop. Then:
 
