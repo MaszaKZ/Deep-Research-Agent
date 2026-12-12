@@ -192,5 +192,15 @@
   "TIMSS mathematics trends over the closest available cycles, for the relevant participating education systems and grade levels; TIMSS does not assess reading.",
   "US NAEP mathematics and reading trends over the closest available years, identifying the grade levels assessed.",
   "A comparison of whether the TIMSS and NAEP trends agree with the PISA trends, accounting for statistical uncertainty and differences in assessment years, populations, subjects and comparability."
+ ],
+ "How much electricity did data centers use worldwide and in the United States each year from 2020 to 2025, what share is attributed to AI workloads, and what do the IEA, Lawrence Berkeley National Laboratory and the sustainability reports of Google, Microsoft and Meta project for 2030?": [
+  "Worldwide data-center electricity use for each year from 2020 through 2025, in consistent units, identifying estimates and their sources.",
+  "U.S. data-center electricity use for each year from 2020 through 2025, in consistent units, identifying estimates and their sources.",
+  "The estimated share of worldwide and U.S. data-center electricity use attributable to AI workloads in each year, including gaps, definitions and uncertainty.",
+  "The IEA’s 2030 projections for data-center electricity use and AI’s contribution, including geographic scope and scenarios where available.",
+  "Lawrence Berkeley National Laboratory’s 2030 projections for data-center electricity use and AI’s contribution, including geographic scope and scenarios where available.",
+  "What Google’s sustainability reports project for 2030 regarding data-center electricity use or AI workloads, distinguishing projections from targets and noting if no projection is given.",
+  "What Microsoft’s sustainability reports project for 2030 regarding data-center electricity use or AI workloads, distinguishing projections from targets and noting if no projection is given.",
+  "What Meta’s sustainability reports project for 2030 regarding data-center electricity use or AI workloads, distinguishing projections from targets and noting if no projection is given."
  ]
 }
