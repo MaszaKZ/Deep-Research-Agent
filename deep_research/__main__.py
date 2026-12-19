@@ -10,6 +10,7 @@
                                                     carry out a task in a folder with a terminal;
                                                     commands that change things ask you first"""
 import argparse
+import atexit
 import json
 import re
 import sys
@@ -25,7 +26,7 @@ def ask(args):
     slug = re.sub(r"[^a-z0-9]+", "-", args.question.lower()).strip("-")[:40]
     folder = config.RUNS / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
     llm.usage.reset(limit=args.max_usd)
-    agent = Agent(args.question, Workspace(folder), max_steps=args.max_steps)
+    agent = Agent(args.question, Workspace(folder), max_steps=args.max_steps, mcp=outside_tools(args))
     plan = agent.make_plan()
     while not args.yes:
         print("\nResearch plan:\n" + format_plan(plan))
@@ -47,6 +48,20 @@ def ask(args):
           f"${info['cost_usd']})")
 
 
+def outside_tools(args):
+    """The tools of the MCP servers named in --mcp FILE, or None."""
+    if not args.mcp:
+        return None
+    from .mcp_client import MCPTools
+    try:
+        tools = MCPTools(args.mcp, approve=ask_person)
+    except RuntimeError as e:
+        sys.exit(f"--mcp: {e}")
+    atexit.register(tools.close)
+    print("Tools from MCP servers: " + ", ".join(tools.names))
+    return tools
+
+
 def ask_person(command, why):
     """Put a command to the person at the keyboard. With nobody there, the answer is no."""
     if not sys.stdin or not sys.stdin.isatty():
@@ -61,7 +76,7 @@ def task(args):
     folder = config.RUNS / f"{datetime.now():%Y%m%d-%H%M%S}-task-{slug}"
     llm.usage.reset(limit=args.max_usd)
     terminal = Terminal(args.dir or folder / "work", approve=ask_person, allowed=args.allow or ())
-    agent = Agent(args.task, Workspace(folder), max_steps=args.max_steps, terminal=terminal)
+    agent = Agent(args.task, Workspace(folder), max_steps=args.max_steps, terminal=terminal, mcp=outside_tools(args))
     print(f"Working folder: {terminal.workdir}")
     plan = agent.make_plan()
     while not args.yes:
@@ -129,6 +144,9 @@ def main(argv=None):
     t.add_argument("--yes", action="store_true", help="start without confirming the plan")
     t.add_argument("--max-steps", type=int, default=config.MAX_STEPS)
     t.add_argument("--max-usd", type=float, default=config.MAX_USD)
+
+    for s in (a, t):
+        s.add_argument("--mcp", metavar="FILE", help="a JSON file naming MCP servers whose tools the agent may use as well")
 
     q = sub.add_parser("queries", help="generate questions")
     q.add_argument("--n", type=int, default=10)

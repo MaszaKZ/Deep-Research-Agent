@@ -993,7 +993,7 @@ def test_a_finish_with_gaps_is_sent_back_once(ws, tools, monkeypatch):
     steps = agent.memory.steps
     assert agent.stopped == "finished" and [s.action for s in steps] == ["finish", "web_search"]
     assert "- Read the primary source" in steps[0].observation
-    assert chat.asked == 1 and agent.reviews == 1               # the second finish is accepted unreviewed
+    assert chat.asked == 1 and agent.mode.reviews == 1               # the second finish is accepted unreviewed
 
 
 def test_a_finish_is_not_reviewed_when_too_few_steps_remain(ws, tools):
@@ -1059,8 +1059,8 @@ def test_chat_action_copes_with_no_arguments_and_with_an_action_written_as_text(
 
 
 def test_every_tool_the_program_runs_is_declared_with_the_inputs_it_takes():
-    declared = {t["name"]: set(t["parameters"]["properties"]) - {"reason", "notes"} for t in tools_module.SCHEMAS}
-    assert declared == {"web_search": {"query", "page", "plan_step"}, "web_fetch": {"urls", "page", "plan_step"},
+    declared = {t["name"]: set(t["parameters"]["properties"]) - {"notes"} for t in tools_module.SCHEMAS}
+    assert declared == {"web_search": {"query", "page", "plan_step"}, "web_fetch": {"urls", "page", "plan_step", "looking_for"},
                         "find_in_page": {"source", "keyword"}, "finish": set()}
 
 
@@ -1890,3 +1890,149 @@ def test_rejudging_keeps_an_old_score_until_its_replacement_exists(project, monk
     evals.judge_queries(evals.load_queries(), log=lambda *_: None)
     kept = {r["id"]: r["rubric"]["coverage"]["score"] for r in evals._jsonl(config.RESULTS / "scores.jsonl")}
     assert kept == {"q01": 5, "q02": 2, "q03": 2}      # the two not reached keep their old scores
+
+
+# -- the prompt cache ------------------------------------------------------
+def test_a_new_note_or_source_leaves_the_history_before_it_reusable(ws, tools):
+    """Each prompt repeats the one before it up to the end of that one's history, although a
+    note and a source were added in between."""
+    agent = make_agent(ws, tools, [
+        {"reason": "", "action": "web_fetch", "input": {"url": f"https://example.com/{i}"},
+         "notes": [f"note {i}"]} for i in range(4)])
+    agent.research([{"title": "Find prices", "detail": "look them up"}])
+    prompts = agent.chat_json.prompts
+    assert len(prompts) == 5 and "note 3" in prompts[-1] and "example.com/3" in prompts[-1]
+    for step, (before, after) in enumerate(zip(prompts[1:], prompts[2:]), 1):
+        reusable = before[: before.index("\n\nYour notes:")]
+        assert f"Step {step}\n" in reusable     # the history is in it, up to the latest step
+        assert after.startswith(reusable)
+
+
+def test_tokens_read_from_the_cache_are_counted(monkeypatch):
+    monkeypatch.setattr(llm, "usage", llm.Usage())
+    llm._charge({"cost": 0.01, "prompt_tokens_details": {"cached_tokens": 700}}, 1000, 10)
+    llm._charge({"cost": 0.01, "prompt_tokens_details": None}, 1000, 10)
+    llm._charge({"cost": 0.01}, 1000, 10)
+    assert llm.usage.as_dict()["cached_tokens"] == 700 and llm.usage.as_dict()["prompt_tokens"] == 3000
+
+
+# -- replies that run out of room ------------------------------------------
+def limits_asked(monkeypatch, replies):
+    """Answer with (finish_reason, text) in turn; returns the list of output limits asked for."""
+    asked, queue = [], list(replies)
+
+    def post(url, json=None, **kw):
+        asked.append(json["max_tokens"])
+        finish, text = queue.pop(0)
+        payload = {"choices": [{"finish_reason": finish, "message": {"content": text}}], "usage": {"cost": 0.001}}
+        return type("R", (), {"status_code": 200, "text": "", "headers": {}, "json": lambda self: payload})()
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm, "usage", llm.Usage())
+    monkeypatch.setattr(llm.requests, "post", post)
+    return asked
+
+
+def test_a_reply_that_reasoned_its_room_away_is_asked_for_with_twice_the_room(monkeypatch):
+    asked = limits_asked(monkeypatch, [("length", ""), ("stop", "the summary")])
+    assert llm.chat_text("s", "u", max_tokens=600) == "the summary"
+    assert asked == [600, 1200] and llm.usage.empty_replies == 1
+
+
+def test_a_reply_empty_for_want_of_room_twice_is_not_asked_for_again(monkeypatch):
+    asked = limits_asked(monkeypatch, [("length", "")] * 6)
+    with pytest.raises(RuntimeError, match="finish_reason=length"):
+        llm.chat_text("s", "u", max_tokens=600)
+    assert asked == [600, 1200]  # each one is billed
+
+
+def test_an_empty_reply_for_another_reason_keeps_its_limit(monkeypatch):
+    asked = limits_asked(monkeypatch, [("stop", ""), ("stop", ""), ("stop", "there")])
+    assert llm.chat_text("s", "u", max_tokens=600) == "there" and asked == [600, 600, 600]
+
+
+def test_a_summary_of_old_steps_has_room_for_the_models_reasoning(monkeypatch):
+    from deep_research.memory import llm_summarizer
+    asked = limits_asked(monkeypatch, [("stop", "a summary")])
+    assert llm_summarizer(llm.chat_text)("steps") == "a summary"
+    assert asked == [config.SUMMARY_TOKENS] and config.SUMMARY_TOKENS >= config.READER_TOKENS
+
+
+# -- the model's own thinking, kinds of work, and tools from outside ---------
+def test_the_end_of_the_models_own_thinking_is_kept_as_the_reason(client):
+    def thought(text, args="{}"):
+        status, payload = tool_reply("finish", args)
+        payload["choices"][0]["message"]["reasoning"] = text
+        return status, payload
+    client(thought("Enough is known.\n\nFinish."))
+    assert llm.chat_action("s", "u", tools_module.SCHEMAS)["reason"] == "Enough is known. Finish."
+    client(thought("first thoughts " * 200 + "so I will finish"))
+    reason = llm.chat_action("s", "u", tools_module.SCHEMAS)["reason"]
+    assert reason.startswith("...") and reason.endswith("so I will finish") and len(reason) < 420
+    assert not any("reason" in t["parameters"]["properties"] for t in tools_module.SCHEMAS)
+
+
+def test_what_the_agent_is_looking_for_reaches_the_reader_and_not_the_tool(ws):
+    seen = []
+    agent = Agent("What do widgets cost?", ws, chat_json=scripted([{"action": "web_fetch", "input": {
+        "urls": ["https://example.com/a"], "looking_for": "the price list", "plan_step": 1}}]),
+        chat_text=lambda system, user, **k: seen.append(user) or "A digest.", log=lambda *_: None)
+    agent.tools._download = fake_download
+    agent.run()
+    step = agent.memory.steps[0]
+    assert "opened this page: the price list" in seen[0] and "A digest." in step.observation
+    assert step.input == {"urls": ["https://example.com/a"]} and step.reason == "the price list"
+    assert ws.sources[0]["plan_steps"] == [1]
+
+
+def test_another_kind_of_work_needs_only_a_mode(ws, tools):
+    from deep_research.modes import Mode
+
+    class Haiku(Mode):
+        plan_prompt, agent_prompt, report_prompt = "You plan research", "AGENT", "Write a haiku."
+
+        def not_yet(self, plan, left):
+            return None if self.agent.memory.steps else ("Not yet: look once.", "nothing read")
+
+    prompts = []
+    agent = make_agent(ws, tools, [{"action": "finish", "input": {}}], mode=Haiku,
+                       chat_text=lambda system, user, **k: prompts.append(system) or "A haiku.")
+    assert agent.run() == "A haiku." and prompts == ["Write a haiku."]
+    assert [s.observation for s in agent.memory.steps] == ["Not yet: look once."]
+
+
+class FakeMCP:
+    """Two outside tools: one that reads, and one that changes something."""
+    names = {"docs__look", "docs__send"}
+    schemas = [tools_module._schema("docs__look", "Look.", {"q": {"type": "string"}}, ["q"])]
+
+    def __init__(self):
+        self.calls = []
+
+    def only_reads(self, name):
+        return name == "docs__look"
+
+    def call(self, name, args):
+        self.calls.append(name)
+        return (False, "docs__look could not use that input: no") if args.get("q") == "bad" else (True, "y" * 9000 + " needle")
+
+
+def test_a_result_from_an_outside_tool_is_a_source_that_can_be_cited_and_searched(ws, tools):
+    mcp = FakeMCP()
+    look = {"action": "docs__look", "input": {"q": "x"}}
+    agent = make_agent(ws, tools, [look, {**look, "notes": ["found [1]"]}, {"action": "docs__look", "input": {"q": "bad"}},
+                                   {"action": "find_in_page", "input": {"source": 1, "keyword": "needle"}}], mcp=mcp)
+    report = agent.run()
+    seen = [s.observation for s in agent.memory.steps]
+    assert seen[0].startswith("[source 1] docs__look") and "more characters" in seen[0] and len(seen[0]) < 7000
+    assert "already did exactly this" in seen[1] and agent.memory.notes == ["found [1]"]
+    assert "could not use that input" in seen[2] and len(ws.sources) == 1     # a failure is not a source
+    assert "needle" in seen[3] and "mcp:docs__look" in report
+    assert "docs__look" in {s["name"] for s in agent.schemas}
+
+
+def test_an_outside_tool_that_changes_something_may_be_called_again(ws, tools):
+    mcp = FakeMCP()
+    make_agent(ws, tools, [{"action": "docs__send", "input": {"q": "x"}}] * 2, mcp=mcp).run()
+    assert mcp.calls == ["docs__send", "docs__send"]

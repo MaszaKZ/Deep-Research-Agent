@@ -4,3 +4,4 @@ lxml
 ddgs
 pypdf
 pytest
+# mcp        # only for --mcp and the MCP server (deep_research/mcp_client.py, mcp_server.py)

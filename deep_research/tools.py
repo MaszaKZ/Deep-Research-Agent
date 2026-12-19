@@ -41,16 +41,14 @@ DESCRIPTIONS = {
 
 
 _COMMON = {
-    "reason": {"type": "string", "description": "Why this is the best next step."},
     "notes": {"type": "array", "items": {"type": "string"},
               "description": "Facts learned from the latest result that the report will need, each "
                              "ending with its source number like [3]. May be empty."},
 }
 
 
-# The same two fields for a task that is carried out with commands, where there are no sources to cite.
+# The same field for a task that is carried out with commands, where there are no sources to cite.
 _COMMON_TASK = {
-    "reason": _COMMON["reason"],
     "notes": {"type": "array", "items": {"type": "string"},
               "description": "Results from the latest output that the final report will need: exact figures "
                              "as printed, file names, and what produced them. May be empty."},
@@ -63,7 +61,7 @@ _PLAN_STEP = {"type": "integer", "description": "The number of the research plan
 def _schema(name, description, properties, required, common=None):
     return {"name": name, "description": description,
             "parameters": {"type": "object", "properties": {**(common or _COMMON), **properties},
-                           "required": ["reason"] + required}}
+                           "required": required}}
 
 
 # The tools as declared to the model's API. "finish" is not a tool the program runs;
@@ -78,6 +76,8 @@ SCHEMAS = [
                          "you get a digest of what it says on your question.",
             {"urls": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3,
                       "description": "The addresses to read, usually several results of one search."},
+             "looking_for": {"type": "string", "description": "What you want to learn from these pages. The "
+                                                               "reader who makes the digests is told."},
              "page": {"type": "integer", "description": "Leave out for digests. With a single address, give 1, 2, "
                                                         "3 ... to see that document's raw text one page at a time."},
              "plan_step": _PLAN_STEP},

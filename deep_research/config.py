@@ -10,8 +10,9 @@ QUERIES = ROOT / "queries.jsonl"
 HUMAN_SCORES = ROOT / "human_scores.csv"
 
 # Model names as OpenRouter lists them. The judge is a different model from the
-# agent so that it does not grade its own writing.
-AGENT_MODEL = os.environ.get("DR_AGENT_MODEL", "google/gemini-3.8-flash")
+# agent so that it does not grade its own writing. The agent's model was google/gemini-3.8-flash
+# until 2026-12-19; on three questions this one scored the same at half the cost (results/models.md).
+AGENT_MODEL = os.environ.get("DR_AGENT_MODEL", "deepseek/deepseek-v4.1-flash")
 SUMMARY_MODEL = os.environ.get("DR_SUMMARY_MODEL", AGENT_MODEL)
 # Chosen with `judge-check` on one report (results/judge_models.md): it reacted to a scrambled
 # order and a missing half more than openai/gpt-4.1 did, at a lower price. It is also harsher
@@ -77,6 +78,9 @@ FETCH_MAX_BYTES = 8_000_000
 FETCH_TIMEOUT = 20   # seconds without any data
 FETCH_SECONDS = 45   # seconds for a whole download
 
+# How long a server of outside tools (mcp_client.py) may take to start, or to answer a call.
+MCP_SECONDS = int(os.environ.get("DR_MCP_SECONDS", "60"))
+
 # Memory: the most recent steps stay word for word; older ones are summarised
 # in groups of CHUNK_STEPS, in order.
 # The terminal (task mode): how long a command may run, how much of its output is shown
@@ -87,3 +91,7 @@ WRITE_CHARS = int(os.environ.get("DR_WRITE_CHARS", "200000"))
 
 KEEP_RECENT = int(os.environ.get("DR_KEEP_RECENT", "6"))
 CHUNK_STEPS = int(os.environ.get("DR_CHUNK_STEPS", "5"))
+# Room for one summary, reasoning included; the summary itself is at most 120 words. A model that
+# reasons at length (deepseek-v4.1-flash) can spend it all and return nothing: it did so with 600,
+# and on two of three summaries with 3000. It is a ceiling, so room that is not used is not paid for.
+SUMMARY_TOKENS = int(os.environ.get("DR_SUMMARY_TOKENS", "6000"))

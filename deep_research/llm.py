@@ -23,6 +23,7 @@ class Usage:
 
     def reset(self, limit=None):
         self.calls = self.prompt_tokens = self.completion_tokens = 0
+        self.cached_tokens = 0   # of the prompt tokens, those the provider says it read from its cache
         self.cost = 0.0
         self.empty_replies = 0
         self.last_empty = None
@@ -33,7 +34,7 @@ class Usage:
         self.limit = limit
 
     def as_dict(self):
-        return {"calls": self.calls, "prompt_tokens": self.prompt_tokens,
+        return {"calls": self.calls, "prompt_tokens": self.prompt_tokens, "cached_tokens": self.cached_tokens,
                 "completion_tokens": self.completion_tokens, "empty_replies": self.empty_replies,
                 "last_empty_reply": self.last_empty, "searches": dict(self.searches),
                 "search_api_error": self.search_error, "cost_is_partly_estimated": self.cost_estimated,
@@ -52,6 +53,7 @@ def _charge(u, tokens_in, tokens_out, floor=0.0):
         usage.cost_estimated = True
     usage.calls += 1
     usage.prompt_tokens += tokens_in
+    usage.cached_tokens += (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
     usage.completion_tokens += tokens_out
     usage.cost += cost
 
@@ -65,7 +67,7 @@ def _message(body):
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY is not set")
     body = dict(body, usage={"include": True})
-    error, empties = "no reply", 0
+    error, empties, given_room = "no reply", 0, False
     for attempt in range(7):
         try:
             r = requests.post(URL, headers={"Authorization": f"Bearer {key}"}, json=body, timeout=180)
@@ -106,6 +108,14 @@ def _message(body):
         usage.empty_replies += 1
         usage.last_empty = error
         empties += 1
+        if choice.get("finish_reason") == "length":
+            # The model's reasoning used up the output limit before it wrote anything. The same
+            # limit would fail the same way, so it is doubled, once.
+            if given_room:
+                break
+            given_room = True
+            body["max_tokens"] *= 2
+            continue
         if empties == 4:  # each empty reply is billed, so there is a limit
             break
         time.sleep(3 * empties)  # they come in bursts; a pause usually clears them
@@ -124,8 +134,9 @@ def chat(messages, model=None, json_mode=False, temperature=0.2, max_tokens=4000
 def chat_action(system, user, tools, model=None, temperature=0.2, max_tokens=4000):
     """Have the model choose one of `tools` ([{name, description, parameters}]) and return
     {"action", "input", "reason", "notes"}. The tools are declared to the API, so the
-    model answers with a tool call rather than with JSON written out as text. Every tool
-    may carry "reason" and "notes" among its arguments; they are lifted out of the input."""
+    model answers with a tool call rather than with JSON written out as text. Every tool may
+    carry "notes" among its arguments, which are lifted out of the input. "reason" is the end of
+    the model's own thinking, where it decides; the model is not asked to write one as well."""
     body = {"model": model or config.AGENT_MODEL, "temperature": temperature, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "tools": [{"type": "function", "function": t} for t in tools], "tool_choice": "required"}
@@ -138,8 +149,14 @@ def chat_action(system, user, tools, model=None, temperature=0.2, max_tokens=400
     function = calls[0].get("function") or {}
     args = function.get("arguments")
     args = parse_json(args) if isinstance(args, str) and args.strip() else (args if isinstance(args, dict) else {})
-    return {"action": str(function.get("name", "")), "reason": args.pop("reason", ""),
+    return {"action": str(function.get("name", "")), "reason": args.pop("reason", "") or _decision(message),
             "notes": args.pop("notes", []), "input": args}
+
+
+def _decision(message, limit=400):
+    """The last part of the thinking a reply came with; "" if the provider does not return it."""
+    text = " ".join(str(message.get("reasoning") or "").split())
+    return text if len(text) <= limit else "..." + text[-limit:].split(" ", 1)[-1]
 
 
 def parse_json(text):

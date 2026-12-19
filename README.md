@@ -23,6 +23,13 @@ The loop stops when the model says `finish`, at the step cap, at the spending
 cap, or when the model cannot be reached. A report is written in every case;
 if the model cannot be called to write it, the report is the gathered notes.
 
+The loop (`agent.py`) knows nothing about research. The prompts, the tools and the rules of a kind of work are a
+class in `modes.py`: `Research`, and `Task` for work in a folder with a terminal. Another kind of work is another
+class. The model is not asked to write out a reason for each action; the end of its own thinking is kept instead.
+
+The agent's model is deepseek-v4.1-flash. On three questions it scored about the same as gemini-3.8-flash at half the
+cost (`results/models.md`).
+
 ## How the context is kept small
 
 | Problem | What the code does | Where |
@@ -31,6 +38,7 @@ if the model cannot be called to write it, the report is the gathered notes.
 | A search response is verbose | Only title, link and snippet are kept; more results by page number | `tools.py` |
 | The history grows every step | Recent steps stay word for word; older steps are summarised in groups of five, in order, each once | `memory.py` |
 | A summary drops a detail | The agent saves facts with source numbers in notes that are never compressed (`scratchpad.md`) | `memory.py` |
+| The same text is sent again every turn | The history comes before the notes and sources, so a provider's prompt cache can reuse it when a note is added. `run.json` records the tokens read from the cache (`cached_tokens`). With gemini-3.8-flash through OpenRouter it was 0 in a whole run and in six test calls, with or without a session ID (2026-12-19); OpenRouter lists that model's hosts as without automatic caching. With deepseek-v4.1-flash, 65% of the loop's input was read from the cache in one run | `agent.py`, `llm.py` |
 | An old result is needed again | Every step is logged whole under `runs/<id>/steps/`, and sources stay searchable | `memory.py`, `tools.py` |
 
 ## Setup
@@ -149,6 +157,22 @@ doing damage are stopped before you are asked.
 `examples/store_sales/` holds a small task for trying it: `make_data.py` writes a sales table
 with known answers (kept out of the working folder), and `task.txt` is the task.
 
+## Tools from MCP servers
+
+`--mcp FILE` gives the agent the tools of other MCP servers beside its own, in either mode. The file has the form other
+MCP clients use. The example server searches this project's own results:
+
+```powershell
+.venv\Scripts\python -m pip install mcp
+.venv\Scripts\python -m deep_research ask "What did this project's experiments find about the judge?" --mcp examples/mcp/mcp.json
+```
+
+A result is saved as a numbered source, so it can be cited, searched and checked like a web page. A tool that its server
+does not mark as read-only needs your approval before it runs. A server does not see this program's API keys: it gets
+only the variables its entry names, and `"${NAME}"` there stands for a variable of yours.
+
+Starting a server runs the command in the file, with your account's rights, so name only servers you trust.
+
 ## The same task in three frameworks, and MCP
 
 `examples/frameworks/` runs one small question with LangGraph, CrewAI and the OpenAI Agents SDK,
@@ -176,4 +200,5 @@ written here by hand, is in `results/frameworks.md`.
 .venv\Scripts\python -m pytest -q
 ```
 
-The tests use scripted model replies and fake web tools, so they cost nothing.
+The tests use scripted model replies and fake web tools, so they cost nothing. `tests/test_mcp.py` starts real server
+processes and is skipped where the `mcp` package is not installed.

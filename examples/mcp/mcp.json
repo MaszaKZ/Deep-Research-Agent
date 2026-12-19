@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "results": {
+      "command": "python",
+      "args": ["examples/mcp/results_server.py"]
+    }
+  }
+}

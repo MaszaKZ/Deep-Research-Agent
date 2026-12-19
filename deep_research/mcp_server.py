@@ -32,19 +32,22 @@ def build(folder=None):
                                   "read by keyword. A search result is only a title and a snippet: fetch the "
                                   "page before relying on it.")
 
-    @server.tool()
+    from mcp.types import ToolAnnotations
+    reads = ToolAnnotations(readOnlyHint=True)   # a client need not ask a person before each call
+
+    @server.tool(annotations=reads)
     def web_search(query: str, page: int = 1) -> str:
         """Search the web. Returns titles, links and short snippets only; a snippet is not the page.
         Ask for page 2, 3 ... to see more results."""
         return tools.call("web_search", {"query": query, "page": page})
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def web_fetch(url: str, page: int = 1) -> str:
         """Read a web page or PDF. It is saved as a numbered source and one page of its text is
         returned; ask for page 2, 3 ... to read on."""
         return tools.call("web_fetch", {"url": url, "page": page})
 
-    @server.tool()
+    @server.tool(annotations=reads)
     def find_in_page(source: int, keyword: str) -> str:
         """Search a source already fetched (by its number) for a keyword. Returns the lines that
         contain it with the lines around them."""

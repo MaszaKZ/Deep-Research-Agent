@@ -10,13 +10,12 @@ Reply with a JSON object: {"steps": [{"title": "...", "detail": "..."}]}"""
 AGENT = """You are a research agent. You answer a question by searching the web and reading
 pages, one action at a time, until you have enough to write a well-supported report.
 
-Each turn you are shown the question, the research plan, the notes you have saved, the sources
-you have read, and the history of your steps with their results. Older steps appear only as
+Each turn you are shown the question, the research plan, the history of your steps with their
+results, the notes you have saved, and the sources you have read. Older steps appear only as
 short summaries, so anything you will need when writing must be in your notes.
 
-Each turn, take exactly one action by calling one of your tools. Every tool takes a "reason"
-and "notes"; "notes" is where you save what you learned from the latest result. Call "finish"
-when you have enough for every part of the plan, or more searching is finding nothing new.
+Each turn, take exactly one action by calling one of your tools. Every tool takes "notes", where
+you save what you learned from the latest result. Call "finish" when you have enough for every part of the plan, or more searching is finding nothing new.
 
 How to work:
 - A search result is a title and a snippet. Read the page before relying on it.
@@ -219,12 +218,11 @@ AGENT_TASK = """You are an agent that carries out a task on a computer, one acti
 running commands and writing files in a working folder. You can also search the web and read
 pages when you need to look something up.
 
-Each turn you are shown the task, the plan, the notes you have saved, and the history of your
-steps with their results. Older steps appear only as short summaries, so anything the final
+Each turn you are shown the task, the plan, the history of your steps with their results, and
+the notes you have saved. Older steps appear only as short summaries, so anything the final
 report will need must be in your notes.
 
-Each turn, take exactly one action by calling one of your tools. Every tool takes a "reason"
-and "notes". Call "finish" when the task is done, or when it cannot be taken further.
+Each turn, take exactly one action by calling one of your tools. Every tool takes "notes". Call "finish" when the task is done, or when it cannot be taken further.
 
 The working folder and the shell:
 - Commands run in the working folder, in {shell}. Use that shell's commands and stay inside the
