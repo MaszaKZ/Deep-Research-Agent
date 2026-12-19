@@ -4,6 +4,7 @@ The loop knows nothing about research: the prompts, tools and rules of a kind of
 modes.py. It ends when the model answers "finish", at the step cap, at the spending cap, or when
 the model cannot be reached. Whichever ends it, a report is written: by the model from what was
 gathered, or, if the model cannot be called at all, as the gathered notes themselves."""
+import hashlib
 import json
 from datetime import date
 
@@ -77,6 +78,7 @@ class Agent:
         """Take steps until something ends the loop; returns what did."""
         system = self.mode.system()
         self.stopped = "step cap"
+        out_of_room = 0   # replies in a row that were all thinking and no action
         for step in range(1, self.max_steps + 1):
             left = self.max_steps - step + 1
             try:
@@ -84,9 +86,18 @@ class Agent:
                         f"\n\nThis is step {step}. You have {left} step{'s' if left != 1 else ''} left; "
                         "finish before they run out.")
                 reply = self.chat_action(system, user, self.schemas, model=config.AGENT_MODEL)
+                out_of_room = 0
             except llm.BudgetExceeded:
                 self.stopped = "spending cap"
                 break
+            except llm.OutOfRoom as e:  # one such reply costs a step; two in a row end the loop
+                out_of_room += 1
+                if out_of_room == 2:
+                    self.stopped = f"model error ({str(e)[:80]})"
+                    break
+                self.memory.add("", "invalid", {}, "Your reply ran out of room before it chose an action. "
+                                                   "Think briefly, then call one tool.")
+                continue
             except RuntimeError as e:  # the model could not be reached; write up what there is
                 self.stopped = f"model error ({str(e)[:80]})"
                 break
@@ -110,7 +121,10 @@ class Agent:
                 self.stopped = "finished"
                 break
             self._purpose = looking_for or reason
-            result = self.mode.after(action, args, self._act(action, args), len(refused))
+            result, ran = self._act(action, args)
+            result = self.mode.after(action, args, result, len(refused), ran)
+            if reply.get("dropped"):
+                result += f"\n\n(You called {reply['dropped'] + 1} tools at once. Only this one was run.)"
             content = args.get("content") if action == "write_file" else None
             if isinstance(content, str) and len(content) > 3000:  # the file holds it; the history need not
                 args = {**args, "content": content[:3000] + f"\n[... {len(content) - 3000} more characters, in the file]"}
@@ -119,23 +133,30 @@ class Agent:
         return self.stopped
 
     def _act(self, action, args):
-        """Run an action and return its result as text."""
+        """Run an action. Returns (its result as text, whether it was run)."""
         outside = self.mcp is not None and action in self.mcp.names
         may_repeat = action in self.mode.repeatable or (outside and not self.mcp.only_reads(action))
         earlier = None if may_repeat else self.memory.repeated(action, args)
         if earlier:
-            return f"You already did exactly this at step {earlier.n}. Do something different, or finish."
+            return f"You already did exactly this at step {earlier.n}. Do something different, or finish.", False
         if not outside:
-            return self.tools.call(action, args)
+            return self.tools.call(action, args), True
         ok, text = self.mcp.call(action, args)
         if not ok:
-            return text
+            return text, True
         # Kept as a numbered source, like a fetched page: it can be cited, checked and searched.
-        source = self.ws.add_source(f"mcp:{action} {json.dumps(args, ensure_ascii=False, sort_keys=True)}", action, text)
+        # Its address is in every later prompt, so a long input is cut there and told apart by a hash.
+        # A tool that changes something can answer the same call differently: each call is a source.
+        given = json.dumps(args, ensure_ascii=False, sort_keys=True)
+        if len(given) > 200:
+            given = f"{given[:200]}... #{hashlib.sha256(given.encode('utf-8', 'replace')).hexdigest()[:8]}"
+        if may_repeat:
+            given += f" (step {len(self.memory.steps) + 1})"
+        source = self.ws.add_source(f"mcp:{action} {given}", action, text)
         shown = text[: config.PAGE_CHARS]
         more = (f"\n[... {len(text) - len(shown)} more characters; find_in_page searches all of it]"
                 if len(text) > len(shown) else "")
-        return f"[source {source['id']}] {action}\n{shown}{more}"
+        return f"[source {source['id']}] {action}\n{shown}{more}", True
 
     def _read(self, title, text):
         """Digest of a fetched document, by the summary model, with this question in mind."""
@@ -146,7 +167,11 @@ class Agent:
         user = (f"Research question: {self.question}\nWhy the researcher opened this page: {self._purpose}\n\n"
                 f"Page title: {title}\nPage text{longer}:\n{part}")
         llm.usage.last_finish = None
-        digest = self.chat_text(prompts.READ, user, model=config.SUMMARY_MODEL, max_tokens=config.READER_TOKENS)
+        try:
+            digest = self.chat_text(prompts.READ, user, model=config.SUMMARY_MODEL, max_tokens=config.READER_TOKENS)
+        except llm.OutOfRoom:
+            self.digests_cut += 1
+            raise
         if llm.usage.last_finish == "length":
             # Cut off even with twice the room. Half a digest reads like a whole one, so it is
             # not used: the fetch shows the page's own text instead.

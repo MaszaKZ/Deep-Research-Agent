@@ -11,7 +11,8 @@ HUMAN_SCORES = ROOT / "human_scores.csv"
 
 # Model names as OpenRouter lists them. The judge is a different model from the
 # agent so that it does not grade its own writing. The agent's model was google/gemini-3.8-flash
-# until 2026-12-19; on three questions this one scored the same at half the cost (results/models.md).
+# until 2026-12-19. On three questions this one cost half as much; its accuracy score was a little
+# lower and its other scores about the same (results/models.md).
 AGENT_MODEL = os.environ.get("DR_AGENT_MODEL", "deepseek/deepseek-v4.1-flash")
 SUMMARY_MODEL = os.environ.get("DR_SUMMARY_MODEL", AGENT_MODEL)
 # Chosen with `judge-check` on one report (results/judge_models.md): it reacted to a scrambled

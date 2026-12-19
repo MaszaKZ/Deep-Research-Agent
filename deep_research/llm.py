@@ -15,6 +15,10 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class OutOfRoom(RuntimeError):
+    """The model's reasoning used up the output limit, twice, before it wrote anything."""
+
+
 class Usage:
     """Calls, tokens and dollars since the last reset. `limit` stops further calls."""
 
@@ -29,6 +33,7 @@ class Usage:
         self.last_empty = None
         self.searches = {}   # how each web search was answered: "api", "scraped", "none", "failed"
         self.last_finish = None   # why the latest reply ended; "length" means it was cut at the output limit
+        self.last_limit = 0       # the output limit the latest reply was given
         self.cost_estimated = False   # some reply did not say what it cost, so cost_usd includes an estimate
         self.search_error = None      # why the search API last failed, if it did
         self.limit = limit
@@ -58,16 +63,17 @@ def _charge(u, tokens_in, tokens_out, floor=0.0):
     usage.cost += cost
 
 
-def _message(body):
+def _message(body, grow=True):
     """Send one request and return the reply's message: text, a tool call, or both.
-    Raises BudgetExceeded once the run's cap is reached."""
+    Raises BudgetExceeded once the run's cap is reached. With `grow`, a reply that ran out of
+    room before it wrote anything is asked for once more with twice the room."""
     if usage.limit is not None and usage.cost >= usage.limit:
         raise BudgetExceeded(f"spending cap of ${usage.limit:.2f} reached")
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY is not set")
     body = dict(body, usage={"include": True})
-    error, empties, given_room = "no reply", 0, False
+    error, empties = "no reply", 0
     for attempt in range(7):
         try:
             r = requests.post(URL, headers={"Authorization": f"Bearer {key}"}, json=body, timeout=180)
@@ -96,7 +102,7 @@ def _message(body):
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
         if (message.get("content") or "").strip() or message.get("tool_calls"):
-            usage.last_finish = choice.get("finish_reason")
+            usage.last_finish, usage.last_limit = choice.get("finish_reason"), body.get("max_tokens") or 0
             return message
         # Say why it was empty. Seen so far: native=MALFORMED_FUNCTION_CALL, when a prompt
         # describes tools in words and the model tries to call them without their being
@@ -109,11 +115,11 @@ def _message(body):
         usage.last_empty = error
         empties += 1
         if choice.get("finish_reason") == "length":
-            # The model's reasoning used up the output limit before it wrote anything. The same
-            # limit would fail the same way, so it is doubled, once.
-            if given_room:
-                break
-            given_room = True
+            # The same limit would fail the same way, so it is doubled, once.
+            if not grow:
+                usage.last_finish = "length"
+                raise OutOfRoom(f"OpenRouter call failed: {error}")
+            grow = False
             body["max_tokens"] *= 2
             continue
         if empties == 4:  # each empty reply is billed, so there is a limit
@@ -122,21 +128,28 @@ def _message(body):
     raise RuntimeError(f"OpenRouter call failed: {error}")
 
 
-def chat(messages, model=None, json_mode=False, temperature=0.2, max_tokens=4000):
-    """Return the reply text."""
+def chat(messages, model=None, json_mode=False, temperature=0.2, max_tokens=4000, grow=True):
+    """Return the reply text. `grow`: see _message."""
     body = {"model": model or config.AGENT_MODEL, "messages": messages,
             "temperature": temperature, "max_tokens": max_tokens}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    return _message(body).get("content") or ""
+    return _message(body, grow).get("content") or ""
 
 
-def chat_action(system, user, tools, model=None, temperature=0.2, max_tokens=4000):
+def _cut_at(limit):
+    """Was the latest reply cut off, with no more room than `limit`? If it was already given
+    twice the room, asking again would only repeat that call."""
+    return usage.last_finish == "length" and usage.last_limit <= limit
+
+
+def chat_action(system, user, tools, model=None, temperature=0.2, max_tokens=8000):
     """Have the model choose one of `tools` ([{name, description, parameters}]) and return
     {"action", "input", "reason", "notes"}. The tools are declared to the API, so the
     model answers with a tool call rather than with JSON written out as text. Every tool may
     carry "notes" among its arguments, which are lifted out of the input. "reason" is the end of
-    the model's own thinking, where it decides; the model is not asked to write one as well."""
+    the model's own thinking, where it decides; the model is not asked to write one as well.
+    One call is taken from a reply; "dropped" says how many more there were."""
     body = {"model": model or config.AGENT_MODEL, "temperature": temperature, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "tools": [{"type": "function", "function": t} for t in tools], "tool_choice": "required"}
@@ -149,8 +162,9 @@ def chat_action(system, user, tools, model=None, temperature=0.2, max_tokens=400
     function = calls[0].get("function") or {}
     args = function.get("arguments")
     args = parse_json(args) if isinstance(args, str) and args.strip() else (args if isinstance(args, dict) else {})
-    return {"action": str(function.get("name", "")), "reason": args.pop("reason", "") or _decision(message),
-            "notes": args.pop("notes", []), "input": args}
+    out = {"action": str(function.get("name", "")), "reason": args.pop("reason", "") or _decision(message),
+           "notes": args.pop("notes", []), "input": args}
+    return {**out, "dropped": len(calls) - 1} if len(calls) > 1 else out
 
 
 def _decision(message, limit=400):
@@ -174,8 +188,8 @@ def parse_json(text):
 def chat_json(system, user, model=None, temperature=0.2, max_tokens=4000):
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens)
-    if usage.last_finish == "length":   # cut off, so not whole JSON: once more with twice the room
-        text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens * 2)
+    if _cut_at(max_tokens):   # not whole JSON: once more with twice the room
+        text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens * 2, grow=False)
     return parse_json(text)
 
 
@@ -185,9 +199,9 @@ def chat_text(system, user, model=None, temperature=0.2, max_tokens=6000):
     cut text is returned, and usage.last_finish stays "length" for the caller to act on."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens)
-    if usage.last_finish == "length":
+    if _cut_at(max_tokens):
         try:
-            text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens * 2)
+            text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens * 2, grow=False)
         except BudgetExceeded:
             raise
         except RuntimeError:        # the second try failed: the cut text is still better than nothing

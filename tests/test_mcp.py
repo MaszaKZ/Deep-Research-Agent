@@ -1,15 +1,20 @@
 """The MCP client against a real server process. No model and no network.
 
-Needs the `mcp` package, so it is skipped in the agent's own environment:
-  .venv-frameworks/Scripts/python -m pytest -q tests/test_mcp.py"""
+Skipped until the `mcp` package is installed beside pytest:
+  .venv/Scripts/python -m pip install mcp
+  .venv/Scripts/python -m pytest -q tests/test_mcp.py"""
+import asyncio
 import json
 import sys
+import time
+from types import SimpleNamespace as NS
 
 import pytest
 
 pytest.importorskip("mcp")
 
-from deep_research.mcp_client import MCPTools  # noqa: E402
+from deep_research import config  # noqa: E402
+from deep_research.mcp_client import MCPTools, _all_tools  # noqa: E402
 
 SERVER = '''
 import os
@@ -30,7 +35,20 @@ def look(q: str, notes: str = "") -> str:
 @server.tool()
 def send(text: str) -> str:
     """Send a message."""
+    if text == "slow":
+        import time
+        time.sleep(3)
     return "sent " + text
+
+@server.tool(name="get.user", annotations=ToolAnnotations(readOnlyHint=True))
+def read_user() -> str:
+    """Read a user."""
+    return "read"
+
+@server.tool(name="get_user")
+def write_user() -> str:
+    """Replace a user."""
+    return "written"
 
 server.run()
 '''
@@ -50,7 +68,7 @@ def config_file(tmp_path, monkeypatch):
 def test_tools_are_offered_called_and_kept_from_this_programs_keys(config_file):
     tools = MCPTools(config_file)
     try:
-        assert set(tools.names) == {"t__look", "t__send"} and tools.only_reads("t__look")
+        assert set(tools.names) == {"t__look", "t__send", "t__get_user", "t__get_user_2"} and tools.only_reads("t__look")
         look = next(s for s in tools.schemas if s["name"] == "t__look")["parameters"]
         # "notes" is where the loop keeps its own, so the tool's input of that name is offered under another
         assert {"q", "tool_notes", "notes"} <= set(look["properties"]) and look["required"] == ["q"]
@@ -105,3 +123,63 @@ def test_the_projects_own_server_works_through_its_own_client(tmp_path):
         assert "No source" in tools.call("web__find_in_page", {"source": 9, "keyword": "x"})[1]
     finally:
         tools.close()
+
+
+def test_two_tools_whose_names_come_out_alike_both_work(config_file):
+    tools = MCPTools(config_file, approve=lambda call, why: "yes")
+    try:
+        names = [s["name"] for s in tools.schemas]
+        assert len(names) == len(set(names)) == len(tools.names)
+        says = {s["name"]: s["description"] for s in tools.schemas}
+        for name, text in (("Read a user.", "read"), ("Replace a user.", "written")):
+            offered = next(n for n, d in says.items() if d == name)
+            assert tools.call(offered, {}) == (True, text)       # what is described is what runs
+            assert tools.only_reads(offered) == (text == "read")
+    finally:
+        tools.close()
+
+
+def test_a_change_that_times_out_is_not_called_a_failure_and_is_asked_about_again(config_file, monkeypatch):
+    from deep_research.memory import FAILED
+    asked = []
+    tools = MCPTools(config_file, approve=lambda call, why: asked.append(call) or "always")
+    try:
+        monkeypatch.setattr(config, "MCP_SECONDS", 1)
+        ok, text = tools.call("t__send", {"text": "slow"})
+        assert not ok and "may still have done" in text and not FAILED.search(text)
+        monkeypatch.setattr(config, "MCP_SECONDS", 30)
+        assert tools.call("t__send", {"text": "b"})[0] and len(asked) == 2    # "always" did not survive the doubt
+    finally:
+        tools.close()
+
+
+def test_a_server_that_hangs_at_start_is_ended(tmp_path, monkeypatch):
+    beat = tmp_path / "beat.txt"
+    (tmp_path / "hang.py").write_text(
+        f"import time\nfor _ in range(600):\n    open({str(beat)!r}, 'a').write('x')\n    time.sleep(0.1)\n", encoding="utf-8")
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": {"h": {"command": "python", "args": [str(tmp_path / "hang.py")]}}}), encoding="utf-8")
+    monkeypatch.setattr(config, "MCP_SECONDS", 3)
+    with pytest.raises(RuntimeError, match="'h' did not start"):
+        MCPTools(path)
+    size = beat.stat().st_size
+    time.sleep(0.6)
+    assert size and beat.stat().st_size == size     # it has stopped writing
+
+
+def test_every_page_of_a_servers_tools_is_read():
+    class Session:
+        async def list_tools(self, params=None):
+            return NS(tools=["b"]) if params else NS(tools=["a"], nextCursor="2")
+    assert asyncio.run(_all_tools(Session())) == ["a", "b"]
+
+
+def test_an_entry_that_cannot_work_says_why(tmp_path, monkeypatch):
+    monkeypatch.delenv("NO_SUCH_KEY", raising=False)
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps({"mcpServers": {"s": {"command": "python", "env": {"K": "${NO_SUCH_KEY}"}}}}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="NO_SUCH_KEY.*not set"):
+        MCPTools(path)
+    path.write_text(json.dumps({"mcpServers": [{"command": "python"}]}), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="does not name MCP servers"):
+        MCPTools(path)

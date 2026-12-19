@@ -32,6 +32,8 @@ class MCPTools:
         """`approve(call, why)` returns "yes", "no" or "always", as for terminal commands."""
         try:
             servers = json.loads(Path(path).read_text(encoding="utf-8"))["mcpServers"]
+            if not isinstance(servers, dict) or not all(isinstance(s, dict) for s in servers.values()):
+                raise TypeError("mcpServers must map each server's name to its entry")
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise RuntimeError(f"{path} does not name MCP servers ({e.__class__.__name__}: {e})")
         self.approve = approve or (lambda call, why: "no")
@@ -39,7 +41,7 @@ class MCPTools:
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
         self._thread.start()
-        self._stops, self._tasks = [], []
+        self._running = []   # for each server: its task, whether it is ready, and how to stop it
         try:
             for name, spec in servers.items():
                 self._start(name, spec)
@@ -56,15 +58,16 @@ class MCPTools:
 
     # -- starting and stopping ---------------------------------------------
     def _start(self, name, spec):
-        ready = self._loop.create_future()
         # What the server prints beside its answers stays out of the person's terminal.
         said = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
-        self._tasks.append(asyncio.run_coroutine_threadsafe(self._hold(spec, ready, said), self._loop))
 
-        async def wait():
+        async def begin():
+            ready, stop = self._loop.create_future(), asyncio.Event()
+            task = self._loop.create_task(self._hold(spec, ready, stop, said))
+            self._running.append({"task": task, "ready": ready, "stop": stop})
             return await asyncio.wait_for(asyncio.shield(ready), config.MCP_SECONDS)
         try:
-            session, tools = asyncio.run_coroutine_threadsafe(wait(), self._loop).result()
+            session, tools = asyncio.run_coroutine_threadsafe(begin(), self._loop).result()
         except Exception as e:
             said.seek(0)
             last = ([line.strip() for line in said if line.strip()] or [f"{e.__class__.__name__}: {e}"])[-1]
@@ -72,39 +75,47 @@ class MCPTools:
         for t in tools:
             self._offer(name, session, t)
 
-    async def _hold(self, spec, ready, said):
+    async def _hold(self, spec, ready, stop, said):
         """Keep one server's connection open until close(). The protocol's library wants a
         connection opened and closed by the same task, so each server has a task of its own."""
         try:
             from mcp import ClientSession, StdioServerParameters
             from mcp.client.stdio import stdio_client
-            env = {k: re.sub(r"\$\{(\w+)\}", lambda m: os.environ.get(m[1], ""), str(v))
-                   for k, v in (spec.get("env") or {}).items()}
+            env = {k: re.sub(r"\$\{(\w+)\}", _variable, str(v)) for k, v in (spec.get("env") or {}).items()}
             # "python" means the one running this, so a server finds the same packages.
             command = sys.executable if spec["command"] == "python" else spec["command"]
             params = StdioServerParameters(command=command, args=[str(a) for a in spec.get("args", [])],
                                            env=env, cwd=spec.get("cwd"))
             async with stdio_client(params, errlog=said) as (read, write), ClientSession(read, write) as session:
                 await session.initialize()
-                stop = asyncio.Event()
-                self._stops.append(stop)
-                ready.set_result((session, (await session.list_tools()).tools))
+                ready.set_result((session, await _all_tools(session)))
                 await stop.wait()
         except Exception as e:
             if not ready.done():
                 ready.set_exception(e)
 
     def _offer(self, server, session, tool):
-        name = re.sub(r"[^\w-]", "_", f"{server}__{tool.name}")[:64]
+        # The model API takes 64 of these characters; two tools must not come out with one name.
+        whole = re.sub(r"[^A-Za-z0-9_-]", "_", f"{server}__{tool.name}")
+        name, n = whole[:64], 1
+        while name in self._tools:
+            n += 1
+            name = f"{whole[:64 - len(f'_{n}')]}_{n}"
         schema = getattr(tool, "inputSchema", None) or getattr(tool, "input_schema", None) or {}
         hints = getattr(tool, "annotations", None)
         reads = getattr(hints, "readOnlyHint", None) or getattr(hints, "read_only_hint", None)
         # An input with a name the loop uses for itself is offered under another and changed back.
-        renamed = {f"tool_{p}": p for p in (schema.get("properties") or {}) if p in OURS}
+        properties, renamed = schema.get("properties") or {}, {}
+        for p in properties:
+            if p in OURS:
+                new = f"tool_{p}"
+                while new in properties:
+                    new = f"tool_{new}"
+                renamed[new] = p
         back = {p: new for new, p in renamed.items()}
         self._tools[name] = {"session": session, "tool": tool.name, "reads": bool(reads), "renamed": renamed}
         declared = _schema(name, (tool.description or tool.name)[:1000],
-                           {back.get(p, p): v for p, v in (schema.get("properties") or {}).items()},
+                           {back.get(p, p): v for p, v in properties.items()},
                            [back.get(p, p) for p in schema.get("required") or []])
         for key in ("$defs", "definitions"):   # what a property may refer to
             if key in schema:
@@ -112,13 +123,25 @@ class MCPTools:
         self.schemas.append(declared)
 
     def close(self):
-        for stop in self._stops:
-            self._loop.call_soon_threadsafe(stop.set)
-        for task in self._tasks:
-            try:
-                task.result(timeout=10)
-            except Exception:   # a server that will not stop is ended with this program
-                task.cancel()
+        async def end():
+            for s in self._running:
+                if s["ready"].done():
+                    s["stop"].set()
+                else:
+                    s["task"].cancel()   # it never came up; cancelling still ends its process
+            tasks = [s["task"] for s in self._running]
+            if tasks:
+                _, left = await asyncio.wait(tasks, timeout=15)
+                for task in left:
+                    task.cancel()
+                if left:
+                    await asyncio.wait(left, timeout=5)
+        if not self._thread.is_alive():
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(end(), self._loop).result(timeout=25)
+        except Exception:
+            pass   # a server that will not stop is ended with this program
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout=10)
 
@@ -138,8 +161,38 @@ class MCPTools:
             out = asyncio.run_coroutine_threadsafe(
                 asyncio.wait_for(t["session"].call_tool(t["tool"], args), config.MCP_SECONDS), self._loop).result()
         except Exception as e:
-            return False, f"{name} could not be reached ({e.__class__.__name__}: {str(e)[:200]})."
+            if t["reads"]:
+                return False, f"{name} could not be reached ({e.__class__.__name__}: {str(e)[:200]})."
+            # Not worded as a failure to reach it: that invites a second try, and the first may have worked.
+            self._always.discard(name)   # so a second try is put to the person
+            late = isinstance(e, (TimeoutError, asyncio.TimeoutError))
+            return False, (f"{name} " + (f"did not answer within {config.MCP_SECONDS} seconds" if late else
+                                         f"stopped answering ({e.__class__.__name__}: {str(e)[:200]})")
+                           + ". It may still have done what was asked. Check before asking for it again.")
         text = "\n".join(c.text for c in out.content if getattr(c, "text", None)).strip()
         if getattr(out, "isError", False) or getattr(out, "is_error", False):
             return False, f"{name} could not use that input: {text[:1000]}"
+        if not text:
+            data = getattr(out, "structuredContent", None) or getattr(out, "structured_content", None)
+            text = json.dumps(data, ensure_ascii=False) if data else ""
         return (True, text) if text else (False, f"{name} returned no text.")
+
+
+def _variable(match):
+    if match[1] not in os.environ:
+        raise RuntimeError(f"its entry uses ${{{match[1]}}}, which is not set")
+    return os.environ[match[1]]
+
+
+async def _all_tools(session):
+    """Every tool a server has. A server may give its list a page at a time."""
+    page = await session.list_tools()
+    tools = list(page.tools)
+    for _ in range(100):
+        cursor = getattr(page, "nextCursor", None) or getattr(page, "next_cursor", None)
+        if not cursor:
+            break
+        from mcp.types import PaginatedRequestParams
+        page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+        tools += page.tools
+    return tools

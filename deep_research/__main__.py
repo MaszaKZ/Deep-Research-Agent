@@ -23,10 +23,11 @@ from .tools import Workspace, write_text
 
 
 def ask(args):
+    mcp = outside_tools(args)   # first, so that a server that does not start leaves no empty run behind
     slug = re.sub(r"[^a-z0-9]+", "-", args.question.lower()).strip("-")[:40]
     folder = config.RUNS / f"{datetime.now():%Y%m%d-%H%M%S}-{slug}"
     llm.usage.reset(limit=args.max_usd)
-    agent = Agent(args.question, Workspace(folder), max_steps=args.max_steps, mcp=outside_tools(args))
+    agent = Agent(args.question, Workspace(folder), max_steps=args.max_steps, mcp=mcp)
     plan = agent.make_plan()
     while not args.yes:
         print("\nResearch plan:\n" + format_plan(plan))
@@ -67,16 +68,17 @@ def ask_person(command, why):
     if not sys.stdin or not sys.stdin.isatty():
         return "no"
     print(f"\n  The agent wants to run:  {command}\n  This needs your approval because {why}.")
-    answer = input("  Run it? [y]es / [n]o / [a]lways for this program: ").strip().lower()
+    answer = input("  Run it? [y]es / [n]o / [a]lways for this program or tool: ").strip().lower()
     return {"y": "yes", "yes": "yes", "a": "always", "always": "always"}.get(answer, "no")
 
 
 def task(args):
+    mcp = outside_tools(args)
     slug = re.sub(r"[^a-z0-9]+", "-", args.task.lower()).strip("-")[:40]
     folder = config.RUNS / f"{datetime.now():%Y%m%d-%H%M%S}-task-{slug}"
     llm.usage.reset(limit=args.max_usd)
     terminal = Terminal(args.dir or folder / "work", approve=ask_person, allowed=args.allow or ())
-    agent = Agent(args.task, Workspace(folder), max_steps=args.max_steps, terminal=terminal, mcp=outside_tools(args))
+    agent = Agent(args.task, Workspace(folder), max_steps=args.max_steps, terminal=terminal, mcp=mcp)
     print(f"Working folder: {terminal.workdir}")
     plan = agent.make_plan()
     while not args.yes:

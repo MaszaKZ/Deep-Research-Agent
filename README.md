@@ -27,8 +27,8 @@ The loop (`agent.py`) knows nothing about research. The prompts, the tools and t
 class in `modes.py`: `Research`, and `Task` for work in a folder with a terminal. Another kind of work is another
 class. The model is not asked to write out a reason for each action; the end of its own thinking is kept instead.
 
-The agent's model is deepseek-v4.1-flash. On three questions it scored about the same as gemini-3.8-flash at half the
-cost (`results/models.md`).
+The agent's model is deepseek-v4.1-flash. On three questions it cost half as much as gemini-3.8-flash, with a slightly
+lower accuracy score and the others about the same (`results/models.md`). `DR_AGENT_MODEL` sets another.
 
 ## How the context is kept small
 
@@ -38,7 +38,7 @@ cost (`results/models.md`).
 | A search response is verbose | Only title, link and snippet are kept; more results by page number | `tools.py` |
 | The history grows every step | Recent steps stay word for word; older steps are summarised in groups of five, in order, each once | `memory.py` |
 | A summary drops a detail | The agent saves facts with source numbers in notes that are never compressed (`scratchpad.md`) | `memory.py` |
-| The same text is sent again every turn | The history comes before the notes and sources, so a provider's prompt cache can reuse it when a note is added. `run.json` records the tokens read from the cache (`cached_tokens`). With gemini-3.8-flash through OpenRouter it was 0 in a whole run and in six test calls, with or without a session ID (2026-12-19); OpenRouter lists that model's hosts as without automatic caching. With deepseek-v4.1-flash, 65% of the loop's input was read from the cache in one run | `agent.py`, `llm.py` |
+| The same text is sent again every turn | The history comes before the notes and sources, so a provider's prompt cache can reuse it when a note is added. `run.json` records the tokens read from the cache (`cached_tokens`). With gemini-3.8-flash through OpenRouter it was 0 in a whole run and in six test calls, with or without a session ID (2026-12-19); OpenRouter lists that model's hosts as without automatic caching. With deepseek-v4.1-flash, 34% to 44% of a run's input was read from the cache | `agent.py`, `llm.py` |
 | An old result is needed again | Every step is logged whole under `runs/<id>/steps/`, and sources stay searchable | `memory.py`, `tools.py` |
 
 ## Setup
@@ -201,4 +201,4 @@ written here by hand, is in `results/frameworks.md`.
 ```
 
 The tests use scripted model replies and fake web tools, so they cost nothing. `tests/test_mcp.py` starts real server
-processes and is skipped where the `mcp` package is not installed.
+processes; it runs once `mcp` is installed beside pytest and is skipped until then.

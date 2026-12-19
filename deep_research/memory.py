@@ -8,7 +8,7 @@ import json
 import re
 from dataclasses import dataclass, asdict
 
-from . import config, prompts
+from . import config, llm, prompts
 from .tools import write_text
 
 # [2], [1, 3] or [1-3]. Source numbers have at most three digits, so a year in
@@ -100,8 +100,14 @@ class Memory:
             i = len(self.summaries) * self.chunk
             group = self.steps[i: i + self.chunk]
             text = "\n\n".join(s.render(limit=3000) for s in group)
-            self.summaries.append(
-                f"Steps {group[0].n}-{group[-1].n} (summary): " + self.summarize(text).strip())
+            try:
+                kept = "(summary): " + self.summarize(text).strip()
+            except llm.BudgetExceeded:
+                raise
+            except RuntimeError:  # kept in place of the summary, so it is not asked and paid for again
+                kept = ("(no summary could be made; each result is cut short):\n"
+                        + "\n\n".join(s.render(limit=400) for s in group))
+            self.summaries.append(f"Steps {group[0].n}-{group[-1].n} {kept}")
         parts = self.summaries[:old] + [s.render() for s in self.steps[old * self.chunk:]]
         return "\n\n".join(parts) if parts else "(nothing yet)"
 

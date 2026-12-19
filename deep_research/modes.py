@@ -17,6 +17,7 @@ class Mode:
 
     def __init__(self, agent):
         self.agent = agent
+        self.plan_step = None   # the step of the plan the latest action said it serves
 
     def system(self):
         return self.agent_prompt
@@ -25,17 +26,19 @@ class Mode:
         return SCHEMAS
 
     def take(self, args):
-        """Remove from an action's input what is meant for the mode and not for the tool.
-        Returns what the model says it is looking for, if it says so."""
-        return ""
+        """Remove from an action's input what is meant for the agent and not for the tool: the web
+        tools offer these two in every mode. Returns what the model says it is looking for."""
+        self.plan_step = args.pop("plan_step", None)
+        return str(args.pop("looking_for", "") or "")
 
     def not_yet(self, plan, left):
         """Asked when the model wants to finish with `left` steps to go: None to let it, or
         (what to tell it, a line for the log)."""
         return None
 
-    def after(self, action, args, result, refused):
-        """The result as the model will read it. `refused` is how many notes were not saved."""
+    def after(self, action, args, result, refused, ran):
+        """The result as the model will read it. `refused` is how many notes were not saved;
+        `ran` is False when the action was turned down as a repeat."""
         return result
 
     def finished(self, body):
@@ -67,11 +70,6 @@ class Research(Mode):
         self.reviews = 0             # how many times a "finish" has been sent back by the review
         self.sent_back = 0           # ... and by the count of sources per plan step
         self.searches_in_a_row = 0
-        self._plan_step = None
-
-    def take(self, args):
-        self._plan_step = args.pop("plan_step", None)
-        return str(args.pop("looking_for", "") or "")
 
     # -- before finishing -------------------------------------------------
     def not_yet(self, plan, left):
@@ -116,8 +114,8 @@ class Research(Mode):
         return [str(g).strip() for g in (gaps if isinstance(gaps, list) else []) if str(g).strip()][:4]
 
     # -- after an action --------------------------------------------------
-    def after(self, action, args, result, refused):
-        if action == "web_fetch":  # remember which plan step each page was read for
+    def after(self, action, args, result, refused, ran):
+        if action == "web_fetch" and ran:  # remember which plan step each page was read for
             self._tag(args)
         if refused:
             # Not repeated here: a note written before its page was read is a guess, and text
@@ -140,7 +138,7 @@ class Research(Mode):
 
     def _tag(self, args):
         try:
-            number = int(self._plan_step)
+            number = int(self.plan_step)
         except (TypeError, ValueError):
             return
         ws = self.agent.ws

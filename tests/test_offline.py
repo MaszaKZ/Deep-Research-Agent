@@ -2034,5 +2034,81 @@ def test_a_result_from_an_outside_tool_is_a_source_that_can_be_cited_and_searche
 
 def test_an_outside_tool_that_changes_something_may_be_called_again(ws, tools):
     mcp = FakeMCP()
-    make_agent(ws, tools, [{"action": "docs__send", "input": {"q": "x"}}] * 2, mcp=mcp).run()
+    mcp.call = lambda name, args: mcp.calls.append(name) or (True, f"balance {len(mcp.calls)}00")
+    agent = make_agent(ws, tools, [{"action": "docs__send", "input": {"q": "x"}}] * 2, mcp=mcp)
+    agent.run()
     assert mcp.calls == ["docs__send", "docs__send"]
+    # Each answer is a source of its own, so what was shown is what is saved and checked.
+    assert [s.observation.split("\n")[0][:10] for s in agent.memory.steps] == ["[source 1]", "[source 2]"]
+    assert (ws.path / "pages" / "2.txt").read_text(encoding="utf-8") == "balance 200"
+
+
+# -- found in review ----------------------------------------------------------
+@pytest.mark.parametrize("kind", ["task", "new"])
+def test_the_web_tools_work_in_every_mode_with_every_input_they_offer(ws, tools, tmp_path, kind):
+    from deep_research.modes import Mode
+    kw = {"terminal": Terminal(tmp_path / "work")} if kind == "task" else {"mode": Mode}
+    agent = make_agent(ws, tools, [
+        {"action": "web_search", "input": {"query": "x", "plan_step": 1}},
+        {"action": "web_fetch", "input": {"urls": ["https://example.com/a"], "plan_step": 1, "looking_for": "a price"}}], **kw)
+    agent.run([{"title": "Look", "detail": ""}])
+    first, second = agent.memory.steps
+    assert first.observation.startswith("Results for") and "[source 1]" in second.observation
+    assert second.reason == "a price"
+
+
+def test_a_fetch_turned_down_as_a_repeat_does_not_count_for_another_plan_step(ws, tools):
+    fetch = lambda n: {"action": "web_fetch", "input": {"urls": ["https://example.com/a"], "plan_step": n}}
+    agent = make_agent(ws, tools, [fetch(1), fetch(2)])
+    agent.run([{"title": "a", "detail": ""}, {"title": "b", "detail": ""}])
+    assert "already did exactly this" in agent.memory.steps[1].observation and ws.sources[0]["plan_steps"] == [1]
+
+
+def test_a_long_input_to_an_outside_tool_stays_out_of_later_prompts(ws, tools):
+    agent = make_agent(ws, tools, [{"action": "docs__look", "input": {"q": "z" * 50_000 + str(n)}} for n in (1, 2)], mcp=FakeMCP())
+    agent.run()
+    assert all(len(s["url"]) < 300 for s in ws.sources) and len(ws.sources) == 2   # cut, and still told apart
+
+
+def test_the_room_is_doubled_once_however_the_reply_ran_out(monkeypatch):
+    for replies in ([("length", ""), ("length", "cut")], [("length", "cut"), ("length", "")], [("length", "cut"), ("length", "more")]):
+        asked = limits_asked(monkeypatch, replies + [("stop", "not asked for")])
+        assert llm.chat_text("s", "u", max_tokens=600) in ("cut", "more")
+        assert asked == [600, 1200] and llm.usage.last_finish == "length"
+
+
+def test_one_reply_out_of_room_costs_a_step_and_two_in_a_row_end_the_loop(ws, tools):
+    out = llm.OutOfRoom("empty")
+    agent = make_agent(ws, tools, [out, search_step(1), out])
+    agent.run()
+    assert agent.stopped == "finished" and [s.action for s in agent.memory.steps] == ["invalid", "web_search", "invalid"]
+    agent = make_agent(Workspace(ws.path.parent / "b"), tools, [out, out, search_step(1)])
+    agent.run()
+    assert agent.stopped.startswith("model error") and len(agent.memory.steps) == 1
+
+
+def test_a_summary_that_cannot_be_made_is_replaced_once_and_the_research_goes_on(ws, tools, monkeypatch):
+    monkeypatch.setattr(config, "KEEP_RECENT", 1)
+    monkeypatch.setattr(config, "CHUNK_STEPS", 2)
+    tried = []
+
+    def chat_text(system, user, **k):
+        if "consecutive steps" in system:
+            tried.append(user)
+            raise llm.OutOfRoom("empty")
+        return "Report."
+    agent = make_agent(ws, tools, [search_step(i) for i in range(5)], chat_text=chat_text)
+    agent.run()
+    assert agent.stopped == "finished" and len(agent.memory.steps) == 5 and len(tried) == 2   # one for each group
+    assert "no summary could be made" in agent.memory.render() and "q0" in agent.memory.render()
+
+
+def test_a_reply_with_several_calls_runs_one_and_says_so(client, ws, tools):
+    status, payload = tool_reply("web_search", '{"query": "a"}')
+    payload["choices"][0]["message"]["tool_calls"] *= 3
+    client((status, payload))
+    out = llm.chat_action("s", "u", tools_module.SCHEMAS)
+    assert out["dropped"] == 2
+    agent = make_agent(ws, tools, [out])
+    agent.run()
+    assert "called 3 tools at once. Only this one was run" in agent.memory.steps[0].observation

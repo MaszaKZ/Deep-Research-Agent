@@ -1,7 +1,7 @@
 # DeepSeek in place of Gemini, and the restructured loop (2026-12-19)
 
-Three questions drawn at random (seed 2026) from the 22 that finished on their own in the 25-question run: `q04`,
-`q11` and `q17`. One run each. Same judge as before (`openai/gpt-6.1-terra`). The Gemini column is the saved run of
+Three questions drawn at random (seed 2026) from those that finished on their own in the 25-question run, leaving out
+`q18`, which had been used already: `q04`, `q11` and `q17`. One run each. Same judge as before (`openai/gpt-6.1-terra`). The Gemini column is the saved run of
 `questions25.md`; it used the old prompt order and a cap of $0.30 a run, the DeepSeek runs a cap of $0.12.
 
 | | gemini-3.8-flash | deepseek-v4.1-flash | deepseek, restructured loop |
@@ -19,8 +19,12 @@ Three questions drawn at random (seed 2026) from the 22 that finished on their o
 | Statements supported (of 24) | 0.69 | 0.83 | 0.73 |
 | Figures and dates found in sources | 0.82 | 0.96 | 0.98 |
 
-**What it shows.** DeepSeek costs half as much, reads twice as many sources and scores about the same, so it is now the
-default (`DR_AGENT_MODEL`). The restructured loop changed no score by more than three reports can resolve.
+**What it shows.** DeepSeek costs half as much and reads twice as many sources. Its accuracy score was lower both times
+(4.67 and 4.33 against 5.00) and its other scores about the same. It is now the default for its cost
+(`DR_AGENT_MODEL`). The restructured loop changed no score by more than three reports can resolve.
+
+**The step limit may have shaped the DeepSeek reports.** Five of its six runs finished at step 19 and one stopped at the
+limit of 20. The Gemini runs finished in 8 to 14 steps.
 
 **What it does not show.** Three questions cannot tell apart differences of this size. Each accuracy mark lost is one
 statement in one report. One of the three is doubtful: the judge marked "$0.10/cluster/hour = $73/month = $876/year" as
@@ -37,14 +41,20 @@ The history now comes before the notes and sources, so adding a note no longer m
 
 - **gemini-3.8-flash through OpenRouter read nothing from a cache**: 0 tokens in a full run and in six test calls, with
   and without a session ID.
-- **deepseek-v4.1-flash did**: 65% of the loop's input in one run of `q18`. At its prices that is worth about half a
-  cent a run. Most of the saving is the model's lower price.
+- **deepseek-v4.1-flash did**: 34% of all the input in one run of `q18`, and 44% and 38% in the two sets of runs above.
+  Nearly all of it is in the loop; in the `q18` run that was 65% of the loop's own input. At its prices this is worth
+  about half a cent a run. Most of the saving is the model's lower price.
+
+The six test calls were not saved, and the loop's share was worked out from a log kept outside the repository.
 
 ## Replies that ran out of room
 
 DeepSeek reasons at length, and its reasoning counts against the output limit. Summaries of old steps had room for 600
 tokens, and some came back empty. Such a reply is now asked for once more with twice the room, where before it was
 asked for up to four times with the same limit, each one billed. Summaries have room for 6,000.
+
+The runs above were made before a review of this code. It fixed, among other things, that a reply cut off after its room
+had been doubled was paid for a third and fourth time, and that a summary that could not be made ended the research.
 
 ## A tool server of its own
 

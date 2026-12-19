@@ -1,5 +1,7 @@
 # 25-question run on the final agent
 
+The agent's model in these runs was google/gemini-3.8-flash. The default has since changed (`models.md`).
+
 The agent after the review fixes (declared tools, search through the OpenRouter web plugin, page reader
 that covers long documents, cut-off reports detected, finish rules off), scored by the redesigned judge
 (`openai/gpt-6.1-terra`). One run per question, all 25 questions. `q25` was run separately after the batch spending caps
