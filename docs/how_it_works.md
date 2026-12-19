@@ -26,6 +26,26 @@ The loop (`agent.py`) knows nothing about research. The prompts, the tools and t
 class in `modes.py`: `Research`, and `Task` for work in a folder with a terminal. Another kind of work is another
 class. The model is not asked to write out a reason for each action; the end of its own thinking is kept instead.
 
+## How the report is checked
+
+The writer works from notes and digests, so it can get wrong what a page it cites says correctly. Before a report is
+kept, `check.py` puts each cited line beside the pages themselves:
+
+1. **First look.** A second model (claude-haiku-5.5) is shown the line and the pages it cites, or the nearest parts of long
+   ones, and names the words they do not bear out.
+2. **Second look.** A fragment can mislead: a table gives one result, and the text beside it says which year it is for. So the
+   doubts are settled with the whole of the cited pages, or most of a very long one, and the nearest parts of other pages
+   the run read. Each is stated after all, stated by a source the line does not cite, contradicted, or absent.
+3. **The correction.** The model writes the line again. The program undoes every change in a sentence no settled doubt is
+   about. A contradiction needs the source's own words, and a new figure or date has to come from such a quotation. A
+   sentence that cites nothing is the report's own reasoning, and is not taken out because no page says it.
+4. **Third look.** The corrected line is checked again. If it brought in a fault of its own, it goes back to what it was.
+5. **The summary.** Lines without a citation are brought in line with what was corrected.
+
+The run folder keeps the draft (`draft.md`) and every change with its reason (`check.json`). The check has a spending cap of
+its own, $0.30 a report; lines it does not reach stay as they were and are counted in `run.json`. `DR_CHECK_REPORT=0` turns it
+off. What it is worth is measured in [report_check.md](../results/report_check.md).
+
 ## How the context is kept small
 
 | Problem | What the code does | Where |
@@ -40,6 +60,6 @@ class. The model is not asked to write out a reason for each action; the end of 
 
 ## What a run leaves behind
 
-Each run gets a folder under `runs/`: the plan, every step, the fetched pages and their digests, the notes, the report,
-and `run.json` with its cost, how it ended and what went wrong in it. Models and limits are in `deep_research/config.py`,
+Each run gets a folder under `runs/`: the plan, every step, the fetched pages and their digests, the notes, the draft and
+what the check changed in it, the report, and `run.json` with its cost, how it ended and what went wrong in it. Models and limits are in `deep_research/config.py`,
 and `DR_*` environment variables override them.

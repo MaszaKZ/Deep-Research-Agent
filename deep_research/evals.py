@@ -99,7 +99,7 @@ def run_queries(queries, redo=False, log=print, budget=None):
             shutil.rmtree(folder)
         making.rename(folder)
         info = {"question": q["question"], "stopped": agent.stopped, "write_error": agent.write_error,
-                "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
+                "report_cut": agent.report_cut, "report_check": agent.checked, "digests_cut": agent.digests_cut,
                 "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL,
                 "web": WEB["how"], **llm.usage.as_dict()}
         write_text(folder / "run.json", json.dumps(info, indent=1))

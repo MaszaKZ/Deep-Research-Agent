@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import threading
 import time
 
 import requests
@@ -23,7 +24,15 @@ class Usage:
     """Calls, tokens and dollars since the last reset. `limit` stops further calls."""
 
     def __init__(self):
+        # How the latest reply ended belongs to the thread that asked: the report check asks
+        # several at once (check.py), and one must not read another's.
+        self._mine, self.lock = threading.local(), threading.Lock()
         self.reset()
+
+    last_finish = property(lambda self: getattr(self._mine, "finish", None),   # why it ended; "length": cut at the limit
+                           lambda self, value: setattr(self._mine, "finish", value))
+    last_limit = property(lambda self: getattr(self._mine, "limit", 0),        # the output limit it was given
+                          lambda self, value: setattr(self._mine, "limit", value))
 
     def reset(self, limit=None):
         self.calls = self.prompt_tokens = self.completion_tokens = 0
@@ -32,8 +41,7 @@ class Usage:
         self.empty_replies = 0
         self.last_empty = None
         self.searches = {}   # how each web search was answered: "api", "scraped", "none", "failed"
-        self.last_finish = None   # why the latest reply ended; "length" means it was cut at the output limit
-        self.last_limit = 0       # the output limit the latest reply was given
+        self.last_finish, self.last_limit = None, 0
         self.cost_estimated = False   # some reply did not say what it cost, so cost_usd includes an estimate
         self.search_error = None      # why the search API last failed, if it did
         self.limit = limit
@@ -56,11 +64,12 @@ def _charge(u, tokens_in, tokens_out, floor=0.0):
     if cost is None:
         cost = floor + tokens_in * config.FALLBACK_USD_IN + tokens_out * config.FALLBACK_USD_OUT
         usage.cost_estimated = True
-    usage.calls += 1
-    usage.prompt_tokens += tokens_in
-    usage.cached_tokens += (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
-    usage.completion_tokens += tokens_out
-    usage.cost += cost
+    with usage.lock:
+        usage.calls += 1
+        usage.prompt_tokens += tokens_in
+        usage.cached_tokens += (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        usage.completion_tokens += tokens_out
+        usage.cost += cost
 
 
 def _message(body, grow=True):
@@ -128,12 +137,14 @@ def _message(body, grow=True):
     raise RuntimeError(f"OpenRouter call failed: {error}")
 
 
-def chat(messages, model=None, json_mode=False, temperature=0.2, max_tokens=4000, grow=True):
-    """Return the reply text. `grow`: see _message."""
+def chat(messages, model=None, json_mode=False, temperature=0.2, max_tokens=4000, grow=True, effort=None):
+    """Return the reply text. `grow`: see _message. `effort`: how long the model may reason, if it does."""
     body = {"model": model or config.AGENT_MODEL, "messages": messages,
             "temperature": temperature, "max_tokens": max_tokens}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+    if effort:
+        body["reasoning"] = {"effort": effort}
     return _message(body, grow).get("content") or ""
 
 
@@ -185,23 +196,25 @@ def parse_json(text):
     return obj
 
 
-def chat_json(system, user, model=None, temperature=0.2, max_tokens=4000):
+def chat_json(system, user, model=None, temperature=0.2, max_tokens=4000, effort=None):
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens)
+    text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens, effort=effort)
     if _cut_at(max_tokens):   # not whole JSON: once more with twice the room
-        text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens * 2, grow=False)
+        text = chat(messages, model=model, json_mode=True, temperature=temperature, max_tokens=max_tokens * 2, grow=False,
+                    effort=effort)
     return parse_json(text)
 
 
-def chat_text(system, user, model=None, temperature=0.2, max_tokens=6000):
+def chat_text(system, user, model=None, temperature=0.2, max_tokens=6000, effort=None):
     """The reply as text. A reply cut off at the output limit (which a model's own reasoning
     also counts against) is asked for once more with twice the room. If it is cut again the
     cut text is returned, and usage.last_finish stays "length" for the caller to act on."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens)
+    text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens, effort=effort)
     if _cut_at(max_tokens):
         try:
-            text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens * 2, grow=False)
+            text = chat(messages, model=model, temperature=temperature, max_tokens=max_tokens * 2, grow=False,
+                        effort=effort)
         except BudgetExceeded:
             raise
         except RuntimeError:        # the second try failed: the cut text is still better than nothing

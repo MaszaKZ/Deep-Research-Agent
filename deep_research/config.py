@@ -62,6 +62,18 @@ FETCH_BATCH = int(os.environ.get("DR_FETCH_BATCH", "3"))
 # After this many searches in a row with no page read, the agent is told to read one.
 SEARCH_STREAK = int(os.environ.get("DR_SEARCH_STREAK", "3"))
 
+# Before a report is kept, its cited lines are checked against the pages they cite (check.py).
+CHECK_REPORT = os.environ.get("DR_CHECK_REPORT", "1") == "1"
+# Chosen on one report: it looked at every line for $0.06, where gemini-3.8-flash and the agent's own
+# model ran into a cap of $0.12 first (results/report_check.md).
+CHECK_MODEL = os.environ.get("DR_CHECK_MODEL", "anthropic/claude-haiku-5.5")
+CHECK_CHARS = int(os.environ.get("DR_CHECK_CHARS", "60000"))   # source text shown in the first look at a line
+CHECK_PAGE_CHARS = int(os.environ.get("DR_CHECK_PAGE_CHARS", "120000"))   # of the cited pages, to settle doubts
+CHECK_EFFORT = os.environ.get("DR_CHECK_EFFORT", "low")   # how long the checker may reason
+CHECK_TOKENS = int(os.environ.get("DR_CHECK_TOKENS", "6000"))  # room for one reply, reasoning included
+CHECK_USD = float(os.environ.get("DR_CHECK_USD", "0.30"))      # what checking one report may cost, beyond MAX_USD
+CHECK_WORKERS = int(os.environ.get("DR_CHECK_WORKERS", "8"))   # lines checked at a time
+
 REPORT_TOKENS = int(os.environ.get("DR_REPORT_TOKENS", "12000"))   # room for the report, reasoning included
 # How much source text the judge sees for one statement in the support check.
 SUPPORT_CHARS = int(os.environ.get("DR_SUPPORT_CHARS", "12000"))

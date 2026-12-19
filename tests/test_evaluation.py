@@ -261,7 +261,7 @@ def test_one_failing_question_does_not_stop_the_batch(project, monkeypatch):
         def __init__(self, question, ws, log=None):
             self.question, self.ws, self.stopped, self.write_error = question, ws, "finished", None
             self.memory = type("M", (), {"steps": []})()
-            self.report_cut, self.digests_cut, self.notes_refused = False, 0, 0
+            self.report_cut, self.digests_cut, self.notes_refused, self.checked = False, 0, 0, None
 
         def run(self):
             if "2" in self.question:
@@ -473,7 +473,7 @@ def test_a_run_record_says_what_went_wrong_in_the_run(project, monkeypatch):
     class FakeAgent:
         def __init__(self, question, ws, log=None):
             self.ws, self.stopped, self.write_error = ws, "finished", None
-            self.report_cut, self.digests_cut, self.notes_refused = True, 3, 2
+            self.report_cut, self.digests_cut, self.notes_refused, self.checked = True, 3, 2, {"changed": 4}
             self.memory = type("M", (), {"steps": []})()
 
         def run(self):
@@ -482,6 +482,7 @@ def test_a_run_record_says_what_went_wrong_in_the_run(project, monkeypatch):
     evals.run_queries(evals.load_queries(ids=["q01"]), log=lambda *_: None)
     info = json.loads((config.RUNS / "q01" / "run.json").read_text())
     assert (info["report_cut"], info["digests_cut"], info["notes_refused"]) == (True, 3, 2)
+    assert info["report_check"] == {"changed": 4}
     assert "searches" in info and "search_api_error" in info and "cost_is_partly_estimated" in info
 
 

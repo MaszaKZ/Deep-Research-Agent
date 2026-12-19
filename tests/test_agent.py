@@ -106,6 +106,18 @@ def test_report_is_written_when_the_cap_is_hit_with_a_summary_due(ws, tools):
     assert report.startswith("Widgets cost") and (ws.path / "report.md").exists()
 
 
+def test_a_writer_that_thinks_until_its_room_is_gone_is_asked_to_think_less(ws, tools):
+    efforts = []
+
+    def chat_text(system, user, **kw):
+        efforts.append(kw.get("effort"))
+        if len(efforts) == 1:
+            raise llm.OutOfRoom("all thinking")
+        return "Widgets cost 5 dollars."
+    agent = make_agent(ws, tools, [], chat_text=chat_text)
+    assert agent.write([]).startswith("Widgets cost 5 dollars.") and efforts == [None, "low"] and not agent.write_error
+
+
 def test_report_falls_back_to_the_notes_when_the_model_cannot_write(ws, tools):
     def chat_text(system, user, **k):
         raise RuntimeError("OpenRouter call failed")

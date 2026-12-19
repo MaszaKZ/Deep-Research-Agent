@@ -219,6 +219,7 @@ def test_a_batch_stops_at_its_own_cap(project, monkeypatch):
         def __init__(self, question, ws, log=None):
             self.question, self.ws, self.stopped, self.write_error, self.report_cut = question, ws, "finished", None, False
             self.digests_cut = self.notes_refused = 0
+            self.checked = None
             self.memory = type("M", (), {"steps": []})()
 
         def run(self):

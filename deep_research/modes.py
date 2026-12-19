@@ -10,6 +10,7 @@ from .tools import SCHEMAS
 class Mode:
     """No rules of its own: what a new kind of work starts from."""
     plan_prompt = agent_prompt = report_prompt = ""
+    checks_report = False        # check the report's cited lines against their sources (check.py)
     notes_cite_sources = False   # refuse a note that cites a source number nobody has read
     repeatable = ()              # actions that may be taken again with the same input
 
@@ -44,7 +45,7 @@ class Task(Mode):
 class Research(Mode):
     """A question answered from the web, in a report that cites its sources."""
     plan_prompt, agent_prompt, report_prompt = prompts.PLAN, prompts.AGENT, prompts.WRITE
-    notes_cite_sources = True
+    notes_cite_sources = checks_report = True
 
     def __init__(self, agent):
         super().__init__(agent)

@@ -7,6 +7,7 @@ tools to measure how good its reports are. Coursework for lecture 4.4 (LLM agent
 2. **It researches in a loop.** Each turn the model sees the plan, its history, its notes and its sources, and takes one
    action: search the web, read pages, search a page it has read, or finish.
 3. **It writes** a report in which each claim carries the number of its source.
+4. **It checks** each cited line against the pages it cites, and corrects what they do not bear out.
 
 The loop knows nothing about research. A kind of work is a class with its own prompts and tools (`modes.py`): research
 is one, and work in a folder with a terminal is another.
@@ -16,12 +17,13 @@ is one, and work in a folder with a terminal is another.
 | | |
 |---|---|
 | Plain facts, false premises, things that cannot be found | 25 of 25 questions right. They are too easy to tell good agents apart ([failures.md](results/failures.md)) |
-| Cost of a run | About $0.09 for a research question with deepseek-v4.1-flash, half of what gemini-3.8-flash cost ([models.md](results/models.md), [digests.md](results/digests.md)) |
-| Statements fully supported by the source they cite | 38% of 200 in the last full run, 46% partly, 16% not. That run used the earlier model ([questions25.md](results/questions25.md)) |
+| Does the check of the report work? | In part. On two new questions, careful readers found 41 mistakes before it and 29 after, in about 610 claims ([report_check.md](results/report_check.md)) |
+| Cost of a run | $0.19 to $0.32 for a research question with deepseek-v4.1-flash, of which about $0.10 is the research ([models.md](results/models.md)) and the rest the check |
+| Statements fully supported by the source they cite | 38% of 200 in the last full run of 25 questions, 46% partly, 16% not. That was the earlier model, before the check existed ([questions25.md](results/questions25.md)) |
 | Can the scores be trusted? | The citation score, yes. Accuracy, clarity and structure, no: three judges do not clearly agree ([judging.md](results/judging.md)) |
 
-**The main weakness is in the writing.** A report can be wrong about something its own sources say correctly, with a
-citation beside it. [digests.md](results/digests.md) shows what that looks like in one report.
+**The main weakness is still in the writing.** About one claim in twenty is not quite what its source says, mostly where several
+sources are compared or a condition is left out. [report_check.md](results/report_check.md) has what is left.
 
 ## Setup and use
 
@@ -32,7 +34,8 @@ $env:OPENROUTER_API_KEY = "<key>"
 .venv\Scripts\python -m deep_research ask "your question"
 ```
 
-A run stops when the model is done, after 20 steps, or at $0.30 of research (`--max-steps`, `--max-usd`). The report and
+A run stops when the model is done, after 20 steps, or at $0.30 of research (`--max-steps`, `--max-usd`). The check of the
+report may add up to $0.30. The report and
 everything behind it are saved under `runs/`.
 
 | Command | What it does |
@@ -51,6 +54,7 @@ everything behind it are saved under `runs/`.
 | `deep_research/tools.py`, `web_mcp.py` | Search, fetch and find in page; the MCP server they run behind |
 | `deep_research/mcp_client.py`, `mcp_server.py` | Using other MCP servers; offering these tools to other programs |
 | `deep_research/terminal.py`, `permissions.py` | The terminal of task mode, and what a command may do |
+| `deep_research/check.py` | The check of the report against its sources |
 | `deep_research/llm.py`, `config.py` | The model's API with costs and caps; settings |
 | `deep_research/evals.py`, `judge.py`, `verify.py`, `damage.py` | Running the question set, scoring reports, checking the judge |
 | `queries.jsonl`, `references/` | 50 questions; reports by another system for five of them |

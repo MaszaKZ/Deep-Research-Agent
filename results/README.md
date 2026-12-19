@@ -7,6 +7,7 @@
 | [questions25.md](questions25.md) | How good are its reports on 25 open questions? Made with the earlier model, gemini-3.8-flash (`scores.jsonl`, tables in `summary.md`) |
 | [judging.md](judging.md) | Can the judge behind those scores be trusted? Other judges and damaged reports (`judges.jsonl`, `judge_check.md`) |
 | [digests.md](digests.md) | What does the agent lose by reading pages through digests? (`digests.jsonl`) |
+| [report_check.md](report_check.md) | Does checking the report against its sources remove errors? (`report_check_readers.jsonl`, `report_check_lines.jsonl`) |
 | [frameworks.md](frameworks.md) | The same small task in LangGraph, CrewAI and the OpenAI Agents SDK |
 
 `parts.json` holds what a complete answer to each open question must cover, so that every judge is given the same list.

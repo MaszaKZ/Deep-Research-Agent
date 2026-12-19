@@ -57,6 +57,8 @@ errors of its own, found by comparing it with the specification:
 So the detail this was about is no longer lost, and the report is not free of errors. One run of each does not show which
 version writes better reports: the second also chose other pages.
 
+Since then each report is also checked against its pages before it is kept ([report_check.md](report_check.md)).
+
 **What it does not fix.** Of a page over 20,000 characters the reader still sees only the opening and the passages
 nearest the question, and the fetch says so. Two other errors in the same report (an old rule called new, a duty given to
 the wrong kind of server) were not caused by a digest. The comparison is one try a page, with one judge.

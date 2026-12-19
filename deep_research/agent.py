@@ -8,7 +8,7 @@ import hashlib
 import json
 from datetime import date
 
-from . import config, llm, prompts
+from . import check, config, llm, prompts
 from .judge import INCOMPLETE, _passages
 from .memory import Memory, cited_ids, llm_summarizer
 from .modes import Research, Task
@@ -46,6 +46,7 @@ class Agent:
         self.stopped = None      # why the loop ended
         self.write_error = None  # why the model did not write the report, if it did not
         self.report_cut = False  # the report was cut off at the model's output limit
+        self.checked = None      # what the check of the report against its sources did, in numbers
         self.digests_cut = 0     # digests thrown away because the reader was cut off
         self.notes_refused = 0   # notes not saved because they cited a source that did not exist
 
@@ -184,8 +185,11 @@ class Agent:
             except Exception:  # a summary could not be made; write from what is already in hand
                 history = self.memory.render_without_new_summaries()
             llm.usage.last_finish = None
-            body = self.chat_text(self.mode.report_prompt, self.material(plan, history), model=config.AGENT_MODEL,
-                                  max_tokens=config.REPORT_TOKENS).strip()
+            ask = dict(model=config.AGENT_MODEL, max_tokens=config.REPORT_TOKENS)
+            try:
+                body = self.chat_text(self.mode.report_prompt, self.material(plan, history), **ask).strip()
+            except llm.OutOfRoom:   # it thought until its room was gone, twice: once more, thinking less
+                body = self.chat_text(self.mode.report_prompt, self.material(plan, history), **ask, effort="low").strip()
             if llm.usage.last_finish == "length":  # still cut after a second try with more room
                 self.report_cut = True
                 body += "\n\n" + INCOMPLETE
@@ -196,9 +200,33 @@ class Agent:
                     f"({self.write_error}). These are the notes gathered so far.\n\n{notes}")
         finally:
             llm.usage.limit = limit
+        if config.CHECK_REPORT and self.mode.checks_report and not self.write_error:
+            body = self._check(body)
         report = body + source_list(body, self.ws.sources)
         write_text(self.ws.path / "report.md", report)
         return report
+
+    def _check(self, body):
+        """The report with its cited lines checked against the pages. The draft and every change are
+        kept beside it. The check has a spending cap of its own, so that a run that used up its
+        research money is checked too."""
+        write_text(self.ws.path / "draft.md", body)
+        limit, before = llm.usage.limit, llm.usage.cost
+        llm.usage.limit = before + config.CHECK_USD
+        try:
+            body, record = check.check_report(body, self.ws, self.chat_json)
+        except Exception as e:   # the draft is still a report
+            self.checked = {"error": f"{e.__class__.__name__}: {str(e)[:200]}"}
+            return body
+        finally:
+            llm.usage.limit = limit
+        write_text(self.ws.path / "check.json", json.dumps(record, ensure_ascii=False, indent=1))
+        self.checked = {"cited_lines": record["cited_lines"], "changed": len(record["changed"]),
+                        "not_checked": record["not_checked"], "cost_usd": round(llm.usage.cost - before, 4)}
+        self.log(f"  checked {record['cited_lines']} cited lines against their sources: "
+                 f"{len(record['changed'])} corrected" +
+                 (f", {record['not_checked']} not checked" if record["not_checked"] else ""))
+        return body
 
     def run(self, plan=None):
         plan = plan or self.make_plan()
