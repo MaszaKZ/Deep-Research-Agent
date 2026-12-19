@@ -255,7 +255,7 @@ def web_search(query, max_results):
     if data.get("error"):
         raise RuntimeError(f"search failed: {str(data['error'])[:200]}")
     u = data.get("usage") or {}
-    _charge(u, u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0, floor=0.001)
+    _charge(u, u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0, floor=config.SEARCH_USD)
     message = ((data.get("choices") or [{}])[0].get("message") or {})
     def same(url):   # one page, however its address is written
         url = re.sub(r"^https?://(www\.)?", "", url.split("#")[0]).rstrip("/")

@@ -185,6 +185,68 @@ def test_an_entry_that_cannot_work_says_why(tmp_path, monkeypatch):
         MCPTools(path)
 
 
+def test_half_a_surrogate_pair_does_not_end_the_connection(config_file):
+    tools = MCPTools(config_file)
+    try:
+        assert tools.call("t__look", {"q": "caf\ud83d"}) == (True, "caf?||given|None")
+        assert tools.call("t__look", {"q": "x"})[0] and tools.lost is None
+        assert not tools.call("t__look", {"q": "bad"})[0] and tools.lost is None      # an error is an answer
+    finally:
+        tools.close()
+
+
+def test_the_web_tools_outlive_their_server(tmp_path, monkeypatch):
+    """A real server process that ends during a call: once, then every time."""
+    from deep_research import tools, web_mcp
+    (tmp_path / "web.py").write_text(f"""
+import json, os, time
+try:
+    from mcp.server.mcpserver import MCPServer
+except ImportError:
+    from mcp.server.fastmcp import FastMCP as MCPServer
+from mcp.types import ToolAnnotations
+server = MCPServer("w", log_level="WARNING")
+@server.tool(name="fetch", annotations=ToolAnnotations(readOnlyHint=True))
+def fetch(url: str) -> str:
+    been = {str(tmp_path / "been")!r}
+    if url == "always" or (url == "once" and not os.path.exists(been)):
+        open(been, "w").close()
+        os._exit(1)
+    if url == "slow":
+        time.sleep(20)
+    return json.dumps({{"title": "server", "text": url}})
+server.run()
+""", encoding="utf-8")
+    spec = {"web": {"command": sys.executable, "args": [str(tmp_path / "web.py")]}}
+    monkeypatch.setattr(tools, "WEB", dict(tools.WEB, how="mcp"))
+    monkeypatch.setattr(tools, "download", lambda url: ("direct", url))
+    said = []
+    web = web_mcp.Web(start=lambda: MCPTools(spec, seconds=5), log=said.append)
+    try:
+        assert web.fetch("once") == ("server", "once") and web.fetch("b") == ("server", "b")
+        with pytest.raises(ValueError, match="took longer than"):
+            web.fetch("slow")
+        assert web.fetch("c") == ("server", "c") and not said             # a new server, not the busy one
+        assert web.fetch("always") == ("direct", "always") and web.fetch("d") == ("direct", "d")
+        assert len(said) == 1 and tools.WEB["how"].startswith("direct, after")
+    finally:
+        web.close()
+
+
+def test_ctrl_c_is_noticed_during_a_call(config_file):
+    import _thread
+    import threading
+    tools = MCPTools(config_file, approve=lambda call, why: "yes")
+    try:
+        began = time.monotonic()
+        threading.Timer(0.5, _thread.interrupt_main).start()
+        with pytest.raises(KeyboardInterrupt):
+            tools.call("t__send", {"text": "slow"})       # which takes three seconds
+        assert time.monotonic() - began < 2
+    finally:
+        tools.close()
+
+
 def test_the_agents_own_web_tools_run_over_a_real_server(monkeypatch):
     """An address the agent never opens, so nothing is asked of the network."""
     from deep_research import tools, web_mcp

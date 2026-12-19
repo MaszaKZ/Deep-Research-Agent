@@ -42,7 +42,7 @@ Iteration 1 agent row for comparison: coverage 3.84, accuracy 2.88, citations 4.
   words ("... DeepSeek R1 at **$0.55 input / $2.19"): the model reached its output limit and
   nothing checked for that. It was scored as if complete. It is part of this round's low
   clarity (3.0) but not all of it: without q05 the mean is 3.18, against 3.70 in iteration 1,
-  because one clarity check (are terms explained) flipped on three other reports. The same file was put in `scoring/q05_agent.md`.
+  because one clarity check (are terms explained) flipped on three other reports. The same file was put in `scoring/q05_agent.md`, since removed.
 - The rule that finish is refused until every plan step has two sources counts labels, not
   evidence: it applies to steps that need no sources, and a page read for one step cannot count
   for another. In q01 it sent the agent back at step 17 to fetch one abstract page.

@@ -41,6 +41,7 @@ SEARCH_BACKENDS = os.environ.get("DR_SEARCH_BACKENDS", "yahoo,google,bing,duckdu
 # What a call is charged if the reply does not say what it cost (dollars per token).
 FALLBACK_USD_IN = float(os.environ.get("DR_FALLBACK_USD_IN", "1e-6"))
 FALLBACK_USD_OUT = float(os.environ.get("DR_FALLBACK_USD_OUT", "5e-6"))
+SEARCH_USD = 0.001   # added for a search that does not say what it cost, or whose answer was lost
 SEARCH_TIMEOUT = int(os.environ.get("DR_SEARCH_TIMEOUT", "8"))           # seconds per scraped backend
 SEARCH_ROUNDS = 2
 SEARCH_RESULTS = int(os.environ.get("DR_SEARCH_RESULTS", "8"))

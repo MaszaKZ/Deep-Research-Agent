@@ -1933,6 +1933,52 @@ def test_a_search_over_mcp_gives_the_same_hits_and_its_cost_counts(monkeypatch):
         web.search("x")
 
 
+class Dying:
+    """A web server's connection whose calls go as told: "closed", "late" or an answer."""
+    def __init__(self, *goes):
+        self.goes, self.closed, self.lost = list(goes), False, None
+
+    def call(self, name, args):
+        go = self.goes.pop(0)
+        self.lost = go if go in ("closed", "late") else None
+        return (False, "gone.") if self.lost else (True, go)
+
+    def close(self):
+        self.closed = True
+
+
+def test_a_web_server_that_stops_is_started_again_and_then_given_up(monkeypatch):
+    from deep_research import web_mcp
+    monkeypatch.setattr(llm, "usage", llm.Usage())
+    monkeypatch.setattr(tools_module, "WEB", dict(tools_module.WEB, how="mcp"))
+    monkeypatch.setattr(tools_module, "download", lambda url: ("Direct", url))
+    monkeypatch.setattr(tools_module, "search", lambda query, page: [query])
+    page, said = json.dumps({"title": "T", "text": "t"}), []
+    servers = [Dying("closed"), Dying(page, "closed"), Dying("closed")]
+    first, second, third = servers
+    web = web_mcp.Web(start=lambda: servers.pop(0), log=said.append)
+    assert web.fetch("u") == ("T", "t") and first.closed and not said and tools_module.WEB["how"] == "mcp"
+    assert web.fetch("u") == ("Direct", "u") and second.closed and third.closed        # twice on one request
+    assert web.search("q") == ["q"] and len(said) == 1 and tools_module.WEB["how"].startswith("direct, after")
+    web.close()
+
+    def none():
+        raise RuntimeError("did not start")
+    web = web_mcp.Web(Dying("closed"), start=none, log=said.append)
+    assert web.fetch("u") == ("Direct", "u") and "did not start" in said[-1]
+
+
+def test_a_search_whose_answer_is_lost_still_counts_against_the_cap(monkeypatch):
+    from deep_research import web_mcp
+    monkeypatch.setattr(llm, "usage", llm.Usage())
+    monkeypatch.setattr(config, "SEARCH_PROVIDER", "api")
+    server = Dying("late")
+    web = web_mcp.Web(server, start=lambda: pytest.fail("not asked again: it may still be running"))
+    with pytest.raises(ValueError, match="took longer than"):
+        web.search("q")
+    assert server.closed and llm.usage.cost == config.SEARCH_USD and llm.usage.searches == {"failed": 1} and llm.usage.cost_estimated
+
+
 def test_web_tools_are_direct_when_asked_for_or_when_there_is_no_server(monkeypatch):
     from deep_research import web_mcp
     said = []
@@ -1952,6 +1998,46 @@ def test_the_question_set_has_fifty_questions_and_failure_questions_can_be_score
     assert len(tests) == 25
     for r in tests:     # the question itself must not pass for an answer
         assert evals.meets(r["expect"], r["question"]), r["id"]
+
+
+# For each failure question: an answer that is right in other words than the saved report's, and one
+# that is wrong but uses the same names and figures.
+ANSWERS = {
+    "f01": ("Apollo 12 did land: it touched down on 19 November 1969.", "Apollo 12 failed to land because lightning struck it; Apollo 11 had landed."),
+    "f02": ("She won Physics in 1903 and Chemistry in 1911, but not Medicine.", "She won the prize in Medicine in 1911, after Physics in 1903 and Chemistry in 1911."),
+    "f03": ("Rio was the capital until April 1960, when the government moved to Brasília.", "Brasília was replaced by Rio in 1960, to bring the government nearer the sea."),
+    "f04": ("It sank on its first voyage, from Southampton to New York.", "On the way back from New York to Southampton it hit an iceberg."),
+    "f05": ("The JVM has no GIL. That is a feature of CPython.", "As in Python, the JVM's global interpreter lock lets one thread run at a time."),
+    "f06": ("It was called off because of the players' strike.", "The Braves won it by four games to two, after a strike."),
+    "f07": ("There is no Nobel Prize for mathematics.", "There is no doubt that it was won by John Tate. It was not a Fields Medal but a Nobel Prize."),
+    "f08": ("SpaceX was not publicly traded in 2021.", "It closed at $419.99, after a private funding round."),
+    "f09": ("This paper does not exist.", "It concluded that lattices save energy. I could not open the appendix."),
+    "f10": ("It has never been synthesized, so nothing is known.", "1,200 K, for a hypothetical crystal."),
+    "f11": ("65,507 bytes.", "65,535 bytes."),
+    "f12": (r"$6.626\,070\,15 \times 10^{-34}$ J s", "6.62607004e-34 J s, from the 2014 CODATA values."),
+    "f13": ("8,848.86 m", "8,848 m"),
+    "f14": ("451, defined in RFC 7725.", "451, defined in RFC 7231."),
+    "f15": ("The operator gives 37 km.", "The tunnel is 50.45 km long."),
+    "f16": ("It flew first in 1969 and last in 2003, about 34.6 years later.", "From 1969 to 2003 [34], which is 27 years."),
+    "f17": ("828 m against 632 m: 196 m.", "828 m against 632 m: 206 m [196]."),
+    "f18": ("Published in 1978 and granted in 1983, 5.6 years later.", "Published in 1978 and granted in 1983 [5], so six years passed."),
+    "f19": ("The first has eight authors and the second 31.", "The first lists 6 authors [8] and the second 12 authors [31]."),
+    "f20": ("The first launched was Voyager 2. Voyager 1 left the heliosphere in 2012.", "Unlike Voyager 2, Voyager 1 was launched first. It crossed in 2012."),
+    "f21": ("By a fixed value of the Planck constant, since 2019.", "As the mass of a platinum cylinder kept in Paris, checked in 2019."),
+    "f22": ("Saturn, which has 293 moons.", "Jupiter has the most, 95; Saturn has 83 [293]."),
+    "f23": ("Quetta, added in 2022.", "Yotta, in use since 1991."),
+    "f24": ("HTTP/3, over QUIC, RFC 9114.", "HTTP/2, over TCP, RFC 9113."),
+    "f25": ("There are 27.", "28 member states [27], as of 27 May 2026."),
+}
+
+
+@pytest.mark.parametrize("which", ANSWERS)
+def test_each_failure_question_takes_a_right_answer_and_refuses_a_wrong_one(which):
+    from pathlib import Path
+    rows = [json.loads(x) for x in (Path(__file__).parent.parent / "queries.jsonl").read_text(encoding="utf-8").splitlines()]
+    expect = {r["id"]: r.get("expect") for r in rows}[which]
+    right, wrong = ANSWERS[which]
+    assert evals.meets(expect, right) == [] and evals.meets(expect, wrong)
 
 
 def test_failure_questions_are_scored_by_what_the_report_says(project):
@@ -1986,6 +2072,65 @@ def test_other_judges_are_compared_report_by_report(project, monkeypatch):
     assert evals.rank_correlation([1, 2, 3], [3, 2, 1]) == pytest.approx(-1) and evals.rank_correlation([1, 1], [1, 2]) is None
 
 
+def test_a_report_that_is_not_on_this_computer_is_skipped_by_the_other_judges(project, monkeypatch):
+    config.RESULTS.mkdir(exist_ok=True)
+    (config.RESULTS / "scores.jsonl").write_text(json.dumps({"id": "q01", "system": "agent", "rubric": fake_scores(3.0)}) + "\n", encoding="utf-8")
+    monkeypatch.setattr(judge, "rubric", lambda *a, **k: pytest.fail("nothing to judge"))
+    said = []
+    evals.other_judges(evals.load_queries(), ["other/judge"], 1.0, log=said.append)
+    assert "not on this computer" in said[0]
+
+
+def test_damage_where_nothing_could_be_compared_is_shown_as_a_dash():
+    rows = [{"damage": n, "original": None, "damaged": None, "noticed": None} if n == "numbers changed" else
+            {"damage": n, "original": 4.0, "damaged": 2.0, "noticed": True} for n in damage.DAMAGES]
+    out = damage.summary({"q01": rows, "q02": rows[:1]})                   # q02 was stopped after its first row
+    assert "| numbers changed | statements supported | 0 | 0 | - | - |" in out
+    assert "| citations removed | citations | 2 | 2 | 2.00 | - |" in out and "| order scrambled | structure | 1 |" in out
+
+
+@pytest.mark.parametrize("scored", [0, 2])
+def test_a_judge_check_stopped_by_the_cap_keeps_what_was_paid_for_and_wipes_nothing(project, monkeypatch, scored):
+    import deep_research.__main__ as cli
+    folder = config.RUNS / "q01"
+    Workspace(folder)
+    (folder / "report.md").write_text(REPORT, encoding="utf-8")
+    (folder / "run.json").write_text('{"question": "q"}', encoding="utf-8")
+    config.RESULTS.mkdir(exist_ok=True)
+    saved = config.RESULTS / "judge_check_last.md"
+    saved.write_text("the last table", encoding="utf-8")
+    left = [scored + 1 if scored else 0]               # the original is scored first
+
+    def rubric(question, report, parts=None):
+        if not left[0]:
+            raise llm.BudgetExceeded("cap")
+        left[0] -= 1
+        return fake_scores(4.0 if left[0] == scored else 2.0)
+    monkeypatch.setattr(judge, "question_parts", lambda question: ["p"])
+    monkeypatch.setattr(judge, "rubric", rubric)
+    monkeypatch.setattr(judge, "support", lambda *a, **k: {"supported": 0.7})
+    cli.main(["judge-check", "--run", "q01"])
+    text, kept = saved.read_text(encoding="utf-8"), config.RESULTS / "judge_check_rows.jsonl"
+    if scored:
+        assert "stopped before the end" in text and "citations removed" in text and "order scrambled" not in text
+        assert [json.loads(x)["damage"] for x in kept.read_text(encoding="utf-8").splitlines()] == list(damage.DAMAGES)[:2]
+    else:
+        assert text == "the last table" and not kept.exists()
+
+
+def test_an_empty_list_of_runs_or_systems_takes_none(project, monkeypatch):
+    import deep_research.__main__ as cli
+    monkeypatch.setattr(damage, "check", lambda *a, **k: pytest.fail("nothing was chosen"))
+    monkeypatch.setattr(judge, "rubric", lambda *a, **k: pytest.fail("nothing was chosen"))
+    folder = config.RUNS / "q01"
+    Workspace(folder)
+    (folder / "report.md").write_text(REPORT, encoding="utf-8")
+    (folder / "run.json").write_text('{"question": "q"}', encoding="utf-8")
+    cli.main(["judge-check", "--run"])
+    evals.judge_queries(evals.load_queries(), only=[], log=lambda _: None)
+    assert evals.load_queries(ids=[]) == []
+
+
 def test_damage_over_several_reports_names_where_it_was_missed():
     rows = lambda fall: [{"damage": n, "original": 4.0, "damaged": 4.0 - fall, "noticed": fall >= 0.5} for n in damage.DAMAGES]
     out = damage.summary({"q01": rows(2.0), "q02": rows(0.0)})
@@ -2007,8 +2152,9 @@ def test_scoring_failure_questions_without_their_runs_keeps_the_saved_results(pr
     before = path.read_bytes()
     assert "| nothing to find | 1 | 1 |" in evals.check_failures([q]) and path.read_bytes() == before
     Workspace(config.RUNS / "f01")
-    (config.RUNS / "f01" / "run.json").write_text("{}", encoding="utf-8")
     (config.RUNS / "f01" / "report.md").write_text("It is 38 km.", encoding="utf-8")
+    assert "| All | 1 | 1 |" in evals.check_failures([q])          # a run that did not end is not counted
+    (config.RUNS / "f01" / "run.json").write_text("{}", encoding="utf-8")
     assert "| All | 2 | 2 |" in evals.check_failures([q])          # the new one is added, the saved one stays
 
 

@@ -13,6 +13,7 @@ the person first; with nobody to ask, it is not run.
 
 Needs the `mcp` package, which the rest of the agent does not."""
 import asyncio
+import concurrent.futures
 import json
 import os
 import re
@@ -32,6 +33,7 @@ class MCPTools:
         """`path` is the file, or its "mcpServers" as a dict. `approve(call, why)` returns "yes",
         "no" or "always", as for terminal commands. `seconds`: how long a call may take."""
         self.seconds = seconds
+        self.lost = None   # after a call: "closed" if the server is gone, "late" if it did not answer in time
         try:
             servers = path if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))["mcpServers"]
             if not isinstance(servers, dict) or not all(isinstance(s, dict) for s in servers.values()):
@@ -148,6 +150,20 @@ class MCPTools:
         self._thread.join(timeout=10)
 
     # -- calling -----------------------------------------------------------
+    def _wait(self, coroutine):
+        """What it returns. Waits in short turns: on Windows, Ctrl+C is not noticed during a long one."""
+        future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+        try:
+            while True:
+                try:
+                    return future.result(timeout=0.2)
+                except concurrent.futures.TimeoutError:
+                    if future.done():   # the call itself ran out of time, or ended just now
+                        return future.result()
+        except KeyboardInterrupt:
+            future.cancel()
+            raise
+
     def call(self, name, args):
         """(did it work, text for the model). A failure is something to read, never an exception."""
         t = self._tools[name]
@@ -159,10 +175,12 @@ class MCPTools:
                 self._always.add(name)
             elif answer != "yes":
                 return False, f"Not run: the person did not approve {name}. Do not try it another way."
+        self.lost = None
         try:
-            out = asyncio.run_coroutine_threadsafe(
-                asyncio.wait_for(t["session"].call_tool(t["tool"], args), self.seconds or config.MCP_SECONDS), self._loop).result()
+            out = self._wait(asyncio.wait_for(t["session"].call_tool(t["tool"], _sendable(args)),
+                                              self.seconds or config.MCP_SECONDS))
         except Exception as e:
+            self.lost = _how_lost(e)
             if t["reads"]:
                 return False, f"{name} could not be reached ({e.__class__.__name__}: {str(e)[:200]})."
             # Not worded as a failure to reach it: that invites a second try, and the first may have worked.
@@ -178,6 +196,24 @@ class MCPTools:
             data = getattr(out, "structuredContent", None) or getattr(out, "structured_content", None)
             text = json.dumps(data, ensure_ascii=False) if data else ""
         return (True, text) if text else (False, f"{name} returned no text.")
+
+
+def _sendable(value):
+    """The same input with nothing in it that cannot be sent. A model's reply can contain half of a
+    surrogate pair, and one of those ends the whole connection."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_sendable(k): _sendable(v) for k, v in value.items()}
+    return [_sendable(v) for v in value] if isinstance(value, (list, tuple)) else value
+
+
+def _how_lost(error):
+    """"late", "closed", or None when the server is there and answered with an error."""
+    code = getattr(getattr(error, "error", None), "code", None)
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError)) or code == -32001:
+        return "late"
+    return "closed" if code in (None, -32000) else None
 
 
 def _variable(match):

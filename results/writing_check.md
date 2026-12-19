@@ -33,9 +33,9 @@ Tried on the five round-2 reports, without researching again (`python -m deep_re
   the cited page does not contain). On long pages it also took out detail the page does give
   (a model number the page uses 14 times), because it is shown only part of a long page.
 - It reached a third of the cited lines for $1.28 over five reports, so checking a whole
-  report would cost several times the $0.07 to $0.22 the research itself costs. It is off by
-  default (`DR_CHECK_REPORT=1` turns it on).
+  report would cost several times the $0.07 to $0.22 the research itself costs. It was off by
+  default (`DR_CHECK_REPORT=1` turned it on).
 
 The revised reports were not scored. They are in each run folder as `report_checked.md`, with
 the changes in `revisions.json`. (When this trial was run, `revise` wrote over `report.md` and
-the files were put back by hand; it now writes `report_checked.md` itself.)
+the files were put back by hand; until it was removed it then wrote `report_checked.md` itself.)

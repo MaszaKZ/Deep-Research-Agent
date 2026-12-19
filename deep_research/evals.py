@@ -15,11 +15,13 @@ Files, all under the project folder:
 One question failing does not stop the others, and each score is saved as soon
 as it exists."""
 import json
+import random
 import re
 import shutil
 
 from . import config, judge, llm, prompts
 from .agent import Agent
+from .memory import CITATION
 from .tools import WEB, Workspace, write_text
 from .verify import grounding
 
@@ -36,9 +38,9 @@ def _jsonl(path):
 
 def load_queries(ids=None, limit=None):
     rows = _jsonl(config.QUERIES)
-    if ids:
+    if ids is not None:   # an empty list is none, not all: each can cost money. So is a limit of 0
         rows = [r for r in rows if r["id"] in ids]
-    return rows if limit is None else rows[:max(0, limit)]   # 0 is none, not all: each can cost money
+    return rows if limit is None else rows[:max(0, limit)]
 
 
 def generate_queries(n, chat_json=llm.chat_json):
@@ -146,7 +148,7 @@ def judge_queries(queries, support_k=8, only=None, log=print):
                 continue   # scored by check_failures
             systems = systems_for(q["id"])
             for name, (report, ws) in systems.items():
-                if only and name not in only:
+                if only is not None and name not in only:
                     continue
                 try:
                     row = {"id": q["id"], "system": name,
@@ -230,8 +232,10 @@ def summary(rows):
 # -- questions that test a kind of failure -------------------------------------------
 def meets(expect, body):
     """Which of the things a right answer must say are missing: each is a list of patterns, any of
-    which will do. Figures and names, not wording, as far as the question allows."""
-    text = re.sub(r"[*_`]", "", body)
+    which will do. Figures and names, not wording, as far as the question allows. A citation is not
+    part of what the report says: [5] must not pass for five."""
+    text = re.sub(r"\\[,;:! ]", " ", re.sub(CITATION, "", body).replace("{,}", ","))   # spaces and commas of LaTeX
+    text = re.sub(r"[*_`$]", "", text)
     return [group[0] for group in expect if not any(re.search(p, text, re.I) for p in group)]
 
 
@@ -243,8 +247,8 @@ def check_failures(queries):
     path, new = config.RESULTS / "failures.jsonl", {}
     for q in queries:
         folder = config.RUNS / q["id"]
-        if not q.get("expect") or not (folder / "report.md").exists():
-            continue
+        if not q.get("expect") or not all((folder / f).exists() for f in ("report.md", "run.json")):
+            continue   # run.json is written last: without it the run did not end
         report = (folder / "report.md").read_text(encoding="utf-8")
         info = json.loads((folder / "run.json").read_text(encoding="utf-8"))
         missing = meets(q["expect"], judge.body_of(report))
@@ -282,6 +286,18 @@ def rank_correlation(a, b):
     return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5 if va and vb else None
 
 
+def spread(pairs, times=2000):
+    """What the rank correlation could have been with other reports of the same kind: the middle 95%
+    of its values over samples drawn from these, with repeats. The same every time it is run."""
+    rng, got = random.Random(0), []
+    for _ in range(times):
+        r = rank_correlation(*zip(*rng.choices(pairs, k=len(pairs))))
+        if r is not None:
+            got.append(r)
+    got.sort()
+    return (got[int(0.025 * len(got))], got[int(0.975 * len(got))]) if got else None
+
+
 def other_judges(queries, models, max_usd, log=print):
     """Have other models answer the judge's questions about the reports it has scored, with the
     same list of what each answer must cover. Nothing is scored twice by the same model."""
@@ -293,7 +309,10 @@ def other_judges(queries, models, max_usd, log=print):
         for s in _jsonl(config.RESULTS / "scores.jsonl"):
             if s["id"] not in asked:
                 continue
-            report = systems_for(s["id"])[s["system"]][0]
+            report = (systems_for(s["id"]).get(s["system"]) or [None])[0]
+            if report is None:   # the runs are not in the repository
+                log(f"{s['id']} {s['system']}: its report is not on this computer, skipped")
+                continue
             for model in models:
                 if any((r["id"], r["system"], r["judge"]) == (s["id"], s["system"], model) for r in rows):
                     continue
@@ -314,22 +333,26 @@ def other_judges(queries, models, max_usd, log=print):
 
 
 def compare_judges():
-    """Tables of the saved scores: each other judge against the main one, report by report."""
+    """Tables of the saved scores, report by report: each other judge against the main one, then the
+    other judges against each other."""
     main = {(r["id"], r["system"]): {c: r["rubric"][c]["score"] for c in judge.CRITERIA} for r in _jsonl(config.RESULTS / "scores.jsonl")}
     rows, out = _jsonl(config.RESULTS / "judges.jsonl"), []
-    for model in dict.fromkeys(r["judge"] for r in rows):
-        theirs = {(r["id"], r["system"]): r["scores"] for r in rows if r["judge"] == model}
-        both = sorted(set(main) & set(theirs))
-        out += [f"{model} against {config.JUDGE_MODEL}, {len(both)} reports", "",
-                "| criterion | mean, main judge | mean, this one | within 0.5 | within 1 | same order (rank correlation) |", "|---|---|---|---|---|---|"]
+    others = {m: {(r["id"], r["system"]): r["scores"] for r in rows if r["judge"] == m} for m in dict.fromkeys(r["judge"] for r in rows)}
+    compared = [(m, theirs, config.JUDGE_MODEL, main, "main judge", "this one") for m, theirs in others.items()]
+    compared += [(m, others[m], n, others[n], n.split("/")[-1], m.split("/")[-1])
+                 for i, n in enumerate(others) for m in list(others)[i + 1:]]
+    for model, theirs, against, first, one, two in compared:
+        both = sorted(set(first) & set(theirs))
+        out += [f"{model} against {against}, {len(both)} reports", "",
+                f"| criterion | mean, {one} | mean, {two} | within 0.5 | within 1 | same order (rank correlation) | 95% range |", "|---|---|---|---|---|---|---|"]
         for c in judge.CRITERIA:
-            pairs = [(main[k][c], theirs[k][c]) for k in both if main[k][c] is not None and theirs[k][c] is not None]
+            pairs = [(first[k][c], theirs[k][c]) for k in both if first[k][c] is not None and theirs[k][c] is not None]
             if not pairs:
                 continue
             a, b = zip(*pairs)
-            r = rank_correlation(a, b)
+            r, could = rank_correlation(a, b), spread(pairs)
             near = lambda d: sum(abs(x - y) <= d + 1e-9 for x, y in pairs) / len(pairs)
             out.append(f"| {c} | {sum(a) / len(a):.2f} | {sum(b) / len(b):.2f} | {near(0.5):.0%} | {near(1):.0%} | "
-                       f"{'-' if r is None else f'{r:.2f}'} |")
+                       f"{'-' if r is None else f'{r:.2f}'} | {'-' if could is None else f'{could[0]:.2f} to {could[1]:.2f}'} |")
         out.append("")
     return "\n".join(out) or "No other judge has scored anything yet."

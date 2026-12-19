@@ -15,7 +15,7 @@ how good its reports are. Coursework for lecture 4.4 (LLM agents).
      `DR_SEARCH_PROVIDER=scrape` uses only the free path. Each run's `run.json` counts how its
      searches were answered.
      Searching and fetching go through an MCP server of this project's own
-     (`deep_research/web_mcp.py`), which the program starts and stops itself. `DR_WEB=direct`
+     (`deep_research/web_mcp.py`), which the program starts and stops itself, and starts again if it ends. `DR_WEB=direct`
      calls them without it, and so does a computer without the `mcp` package.
    - `web_fetch`: read a page or PDF, one page of text at a time
    - `find_in_page`: keyword search inside a source already fetched
@@ -31,7 +31,8 @@ class in `modes.py`: `Research`, and `Task` for work in a folder with a terminal
 class. The model is not asked to write out a reason for each action; the end of its own thinking is kept instead.
 
 The agent's model is deepseek-v4.1-flash. On three questions it cost half as much as gemini-3.8-flash, with a slightly
-lower accuracy score, which other judges do not confirm (`results/models.md`). `DR_AGENT_MODEL` sets another.
+lower accuracy score (`results/models.md`). Only one judge scored it, and judges do not agree on accuracy
+(`results/judging.md`), so that difference is open. `DR_AGENT_MODEL` sets another.
 
 ## How the context is kept small
 
@@ -78,7 +79,7 @@ The set has 50 questions. 25 are open research questions of five kinds, read by 
 (`f01` to `f25`) each test one way an agent goes wrong, and have an answer a program can look for:
 a false premise, nothing to find, one exact figure, two things to look up, and an answer that has
 changed over time. The agent answered all 25 (`results/failures.md`), so they are too easy to tell
-good agents apart; they are there to catch one that gets worse.
+good agents apart; they are there to catch one that starts to get plain facts wrong.
 
 - **Counted by program (free):** words, citations, sources read and cited,
   citations to sources never read, paragraphs with no citation.
@@ -109,9 +110,9 @@ These limits were found by review, and the results in `results/` should be read 
 
 - **No person has graded any report.** What stands behind the judge is other models' scores and
   damage made by program (`results/judging.md`).
-- **Only the citation score holds up well.** Two other judges put the reports in a different order
-  on accuracy, clarity and structure. The coverage score did not fall when half of a report was
-  cut, in two of three reports.
+- **Only the citation score holds up well.** On accuracy, clarity and structure no two of three
+  judges clearly put the reports in the same order. When half of a report was cut, the coverage
+  score fell by less than 0.5 in two of three reports, too little to count as noticed.
 - **Five questions, one run each, cannot show a modest change.** One changed answer on one
   report moves a five-report mean by about 0.13, which is the size of most differences between
   the rounds in `results/`.

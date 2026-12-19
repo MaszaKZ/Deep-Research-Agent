@@ -109,29 +109,38 @@ def judge_check(args):
     finished = sorted((d for d in config.RUNS.iterdir() if (d / "report.md").exists() and (d / "run.json").exists()
                        and "question" in json.loads((d / "run.json").read_text(encoding="utf-8"))),
                       key=lambda d: d.stat().st_mtime) if config.RUNS.exists() else []
-    folders = [config.RUNS / r for r in args.run] if args.run else finished[-1:]
+    folders = finished[-1:] if args.run is None else [config.RUNS / r for r in args.run]
     if not folders:
         print("No finished run to check.")
         return
     llm.usage.reset(limit=config.JUDGE_MAX_USD)
     by_run = {}
     for folder in folders:
-        question = json.loads((folder / "run.json").read_text(encoding="utf-8"))["question"]
         print(f"Run: {folder.name}")
+        rows = by_run[folder.name] = []
         try:
-            by_run[folder.name], _, _ = damage.check(question, (folder / "report.md").read_text(encoding="utf-8"),
-                                                     Workspace(folder), support_k=args.support_k)
+            question = json.loads((folder / "run.json").read_text(encoding="utf-8"))["question"]
+            damage.check(question, (folder / "report.md").read_text(encoding="utf-8"), Workspace(folder),
+                         support_k=args.support_k, rows=rows)
         except llm.BudgetExceeded:
             print(f"stopped at the judging cap of ${config.JUDGE_MAX_USD:.2f}")
             break
         except Exception as e:   # one report that cannot be checked must not cost the others
             print(f"not checked ({e.__class__.__name__}: {str(e)[:150]})")
-    text = "\n\n".join(f"Run: {run}\n\n{damage.table(rows)}" for run, rows in by_run.items())
+    by_run = {run: rows for run, rows in by_run.items() if rows}
+    if not by_run:
+        print(f"Nothing was scored, so the saved result is left as it was. cost ${llm.usage.cost:.4f}")
+        return
+    text = "\n\n".join(f"Run: {run}" + " (stopped before the end)" * (len(rows) < len(damage.DAMAGES)) +
+                       f"\n\n{damage.table(rows)}" for run, rows in by_run.items())
     name = "judge_check_last.md"
     if len(by_run) > 1:
         text, name = f"{len(by_run)} reports\n\n{damage.summary(by_run)}\n\n{text}", "judge_check_several.md"
     config.RESULTS.mkdir(exist_ok=True)
     write_text(config.RESULTS / name, text + "\n")
+    with (config.RESULTS / "judge_check_rows.jsonl").open("a", encoding="utf-8") as f:   # every row ever scored
+        for run, rows in by_run.items():
+            f.writelines(json.dumps({"run": run, "date": f"{datetime.now():%Y-%m-%d}", **r}) + "\n" for r in rows)
     print("\n" + text + f"\n\ncost ${llm.usage.cost:.4f}")
 
 

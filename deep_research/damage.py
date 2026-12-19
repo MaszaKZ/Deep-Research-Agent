@@ -81,15 +81,16 @@ DAMAGES = {
 }
 
 
-def check(question, report, workspace, support_k=8, log=print):
+def check(question, report, workspace, support_k=8, log=print, rows=None):
     """Score the report and each damaged copy. Returns rows of
-    {damage, target, original, damaged, noticed} and the original's scores."""
+    {damage, target, original, damaged, noticed} and the original's scores. A list given as `rows`
+    is filled row by row, so what was paid for is kept when the cap stops this half way."""
     parts = judge.question_parts(question)  # once, so every copy is held to the same list
     base = judge.rubric(question, report, parts)
     base_support = judge.support(report, workspace, k=support_k)
     log("original: " + " ".join(f"{c}={base[c]['score']}" for c in judge.CRITERIA) +
         f" supported={base_support['supported']}")
-    rows = []
+    rows = [] if rows is None else rows
     for name, (damage, target) in DAMAGES.items():
         damaged = damage(report)
         if target == "statements supported":
@@ -130,9 +131,10 @@ def summary(by_run):
     """One line for each kind of damage over several reports: {run: rows from check()}."""
     lines = ["| damage | score it should lower | reports | noticed | mean fall | not noticed in |", "|---|---|---|---|---|---|"]
     for name, (_, target) in DAMAGES.items():
-        rows = {run: next(r for r in got if r["damage"] == name) for run, got in by_run.items()}
+        rows = {run: r for run, got in by_run.items() for r in got if r["damage"] == name}
         told = {run: r for run, r in rows.items() if r["noticed"] is not None}
         fall = [r["original"] - r["damaged"] for r in told.values()]
-        lines.append(f"| {name} | {target} | {len(told)} | {sum(r['noticed'] for r in told.values())} | "
-                     f"{sum(fall) / len(fall):.2f} | " * bool(fall) + f"{', '.join(run for run, r in told.items() if not r['noticed']) or '-'} |")
+        mean = f"{sum(fall) / len(fall):.2f}" if fall else "-"
+        missed = ", ".join(run for run, r in told.items() if not r["noticed"]) or "-"
+        lines.append(f"| {name} | {target} | {len(told)} | {sum(r['noticed'] for r in told.values())} | {mean} | {missed} |")
     return "\n".join(lines)
