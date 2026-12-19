@@ -1480,6 +1480,23 @@ def test_the_reader_sees_the_relevant_part_of_a_long_document_not_just_its_start
     assert reader_view("short text", "q") == "short text"
 
 
+def test_a_longer_page_may_have_a_longer_digest(ws, monkeypatch):
+    from deep_research.agent import digest_words
+    assert [digest_words("x" * n) for n in (500, 11_000, 20_000, 90_000)] == [350, 500, 900, 900]
+    asked = []
+    agent = Agent("q", ws, chat_json=scripted([]), chat_text=lambda system, user, **k: asked.append(user) or "A digest.", log=lambda *_: None)
+    agent._read("T", "word " * 2200)
+    assert "at most 500 words" in asked[0]
+
+
+def test_every_digest_of_a_step_reaches_its_summary(ws):
+    seen = []
+    memory = Memory(ws, lambda text: seen.append(text) or "short", keep_recent=0, chunk=1)
+    memory.add("", "web_fetch", {}, "\n\n==========\n\n".join(f"[source {n}] " + "word " * 1000 + f"end of digest {n}" for n in (1, 2, 3)))
+    memory.render()
+    assert all(f"end of digest {n}" in seen[0] for n in (1, 2, 3))
+
+
 def test_a_digest_of_a_long_document_says_how_much_it_was_made_from(ws, monkeypatch):
     monkeypatch.setattr(config, "READER_CHARS", 1000)
     long_tools = Tools(ws, search_fn=fake_search, download_fn=lambda url: ("Long", "word " * 2000),

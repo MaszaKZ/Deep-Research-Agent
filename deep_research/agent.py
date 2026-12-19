@@ -159,6 +159,7 @@ class Agent:
             longer = (f" (the document is {len(text)} characters; this is its opening and the passages "
                       "nearest the question, separated by [...]; say nothing about parts you were not shown)")
         user = (f"Question: {self.question}\nWhy this page was opened: {self._purpose}\n\n"
+                f"Length of the digest: at most {digest_words(part)} words.\n"
                 f"Page title: {title}\nPage text{longer}:\n{part}")
         llm.usage.last_finish = None
         try:
@@ -203,6 +204,12 @@ class Agent:
         plan = plan or self.make_plan()
         self.work(plan)
         return self.write(plan)
+
+
+def digest_words(shown):
+    """How long the digest of this much text may be."""
+    least, most = config.DIGEST_WORDS
+    return min(most, max(least, len(shown) // config.DIGEST_CHARS_PER_WORD))
 
 
 def reader_view(text, about):

@@ -405,7 +405,7 @@ class Tools:
                          "nothing of the rest. ")
                 return (f"[source {s['id']}] {s['title']}\n{s['url']}\n"
                         f"Digest of the document ({len(text)} characters, {pages} pages of raw text). {share}"
-                        f'find_in_page with source {s["id"]} searches its exact wording; '
+                        f'find_in_page with source {s["id"]} searches its exact wording, also for what the digest leaves out; '
                         f'web_fetch with "page": 1 shows the raw text.\n\n{digest}')
         page = min(page, pages)
         part = text[(page - 1) * config.PAGE_CHARS: page * config.PAGE_CHARS]

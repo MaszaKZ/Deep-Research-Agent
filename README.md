@@ -42,6 +42,7 @@ lower accuracy score (`results/models.md`). Only one judge scored it, and judges
 | A search response is verbose | Only title, link and snippet are kept; more results by page number | `tools.py` |
 | The history grows every step | Recent steps stay word for word; older steps are summarised in groups of five, in order, each once | `memory.py` |
 | A summary drops a detail | The agent saves facts with source numbers in notes that are never compressed (`scratchpad.md`) | `memory.py` |
+| A digest drops a detail | Its length grows with the page (350 to 900 words) and it ends by naming what it left out; the writer may not take its silence for the page's (`results/digests.md`) | `agent.py`, `prompts.py` |
 | The same text is sent again every turn | The history comes before the notes and sources, so a provider's prompt cache can reuse it when a note is added. `run.json` records the tokens read from the cache (`cached_tokens`). With gemini-3.8-flash through OpenRouter it was 0 in a whole run and in six test calls, with or without a session ID (2026-12-19); OpenRouter lists that model's hosts as without automatic caching. With deepseek-v4.1-flash, 34% to 44% of a run's input was read from the cache | `agent.py`, `llm.py` |
 | An old result is needed again | Every step is logged whole under `runs/<id>/steps/`, and sources stay searchable | `memory.py`, `tools.py` |
 

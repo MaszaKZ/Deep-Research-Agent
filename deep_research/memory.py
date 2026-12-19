@@ -99,7 +99,7 @@ class Memory:
         while len(self.summaries) < old:
             i = len(self.summaries) * self.chunk
             group = self.steps[i: i + self.chunk]
-            text = "\n\n".join(s.render(limit=3000) for s in group)
+            text = "\n\n".join(s.render(limit=config.SUMMARY_STEP_CHARS) for s in group)
             try:
                 kept = "(summary): " + self.summarize(text).strip()
             except llm.BudgetExceeded:

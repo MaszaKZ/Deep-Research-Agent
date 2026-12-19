@@ -50,7 +50,11 @@ SEARCH_RESULTS = int(os.environ.get("DR_SEARCH_RESULTS", "8"))
 PAGE_CHARS = int(os.environ.get("DR_PAGE_CHARS", "6000"))
 # With a reader (see agent.py), a fetch returns a digest of the whole document instead of
 # its first page. The reader sees at most this many characters of it.
-READER_TOKENS = int(os.environ.get("DR_READER_TOKENS", "3000"))   # room for a digest, reasoning included
+READER_TOKENS = int(os.environ.get("DR_READER_TOKENS", "5000"))   # room for a digest, reasoning included
+# A digest may be longer when the page is: one word for every so many characters shown to the
+# reader, between these two limits. With one limit for every page, long ones lost details.
+DIGEST_WORDS = (350, 900)
+DIGEST_CHARS_PER_WORD = 22
 READER_CHARS = int(os.environ.get("DR_READER_CHARS", "20000"))
 USE_READER = os.environ.get("DR_READER", "1") == "1"
 # Pages one web_fetch may read.
@@ -86,3 +90,5 @@ CHUNK_STEPS = int(os.environ.get("DR_CHUNK_STEPS", "5"))
 # reasons at length (deepseek-v4.1-flash) can spend it all and return nothing: it did so with 600,
 # and on two of three summaries with 3000. It is a ceiling, so room that is not used is not paid for.
 SUMMARY_TOKENS = int(os.environ.get("DR_SUMMARY_TOKENS", "6000"))
+# How much of one step the summary is made from: enough for the digests of three long pages.
+SUMMARY_STEP_CHARS = int(os.environ.get("DR_SUMMARY_STEP_CHARS", "20000"))
