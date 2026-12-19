@@ -45,7 +45,6 @@ class Agent:
         self.log = log
         self.stopped = None      # why the loop ended
         self.write_error = None  # why the model did not write the report, if it did not
-        self.checked = None      # what the check of the draft against its sources changed
         self.report_cut = False  # the report was cut off at the model's output limit
         self.digests_cut = 0     # digests thrown away because the reader was cut off
         self.notes_refused = 0   # notes not saved because they cited a source that did not exist
@@ -71,10 +70,10 @@ class Agent:
         sources = "\n".join(f"[{s['id']}] {s['title']} - {s['url']}" for s in self.ws.sources) or "(none)"
         notes = "\n".join(f"- {n}" for n in self.memory.notes) or "(none)"
         return (f"Question: {self.question}\nToday's date: {date.today().isoformat()}\n\n"
-                f"Research plan:\n{format_plan(plan)}\n\nHistory:\n{history}\n\n"
+                f"Plan:\n{format_plan(plan)}\n\nHistory:\n{history}\n\n"
                 f"Your notes:\n{notes}\n\nSources read:\n{sources}")
 
-    def research(self, plan):
+    def work(self, plan):
         """Take steps until something ends the loop; returns what did."""
         system = self.mode.system()
         self.stopped = "step cap"
@@ -110,19 +109,14 @@ class Agent:
             action, args = str(reply.get("action", "")), reply.get("input") or {}
             if not isinstance(args, dict):
                 args = {}
-            looking_for = self.mode.take(args)
+            # Offered with a fetch for the reader of the page, and not an input of the tool itself.
+            looking_for = str(args.pop("looking_for", "") or "")
             reason = str(reply.get("reason") or looking_for)
             if action == "finish":
-                held = self.mode.not_yet(plan, left)
-                if held:
-                    self.memory.add(reason, "finish", {}, held[0])
-                    self.log(f"  {step:>2}. finish sent back: {held[1]}")
-                    continue
                 self.stopped = "finished"
                 break
             self._purpose = looking_for or reason
-            result, ran = self._act(action, args)
-            result = self.mode.after(action, args, result, len(refused), ran)
+            result = self.mode.after(action, self._act(action, args), len(refused))
             if reply.get("dropped"):
                 result += f"\n\n(You called {reply['dropped'] + 1} tools at once. Only this one was run.)"
             content = args.get("content") if action == "write_file" else None
@@ -133,17 +127,17 @@ class Agent:
         return self.stopped
 
     def _act(self, action, args):
-        """Run an action. Returns (its result as text, whether it was run)."""
+        """Run an action and return its result as text."""
         outside = self.mcp is not None and action in self.mcp.names
         may_repeat = action in self.mode.repeatable or (outside and not self.mcp.only_reads(action))
         earlier = None if may_repeat else self.memory.repeated(action, args)
         if earlier:
-            return f"You already did exactly this at step {earlier.n}. Do something different, or finish.", False
+            return f"You already did exactly this at step {earlier.n}. Do something different, or finish."
         if not outside:
-            return self.tools.call(action, args), True
+            return self.tools.call(action, args)
         ok, text = self.mcp.call(action, args)
         if not ok:
-            return text, True
+            return text
         # Kept as a numbered source, like a fetched page: it can be cited, checked and searched.
         # Its address is in every later prompt, so a long input is cut there and told apart by a hash.
         # A tool that changes something can answer the same call differently: each call is a source.
@@ -156,7 +150,7 @@ class Agent:
         shown = text[: config.PAGE_CHARS]
         more = (f"\n[... {len(text) - len(shown)} more characters; find_in_page searches all of it]"
                 if len(text) > len(shown) else "")
-        return f"[source {source['id']}] {action}\n{shown}{more}", True
+        return f"[source {source['id']}] {action}\n{shown}{more}"
 
     def _read(self, title, text):
         """Digest of a fetched document, by the summary model, with this question in mind."""
@@ -164,7 +158,7 @@ class Agent:
         if len(text) > config.READER_CHARS:
             longer = (f" (the document is {len(text)} characters; this is its opening and the passages "
                       "nearest the question, separated by [...]; say nothing about parts you were not shown)")
-        user = (f"Research question: {self.question}\nWhy the researcher opened this page: {self._purpose}\n\n"
+        user = (f"Question: {self.question}\nWhy this page was opened: {self._purpose}\n\n"
                 f"Page title: {title}\nPage text{longer}:\n{part}")
         llm.usage.last_finish = None
         try:
@@ -194,13 +188,11 @@ class Agent:
             if llm.usage.last_finish == "length":  # still cut after a second try with more room
                 self.report_cut = True
                 body += "\n\n" + INCOMPLETE
-            llm.usage.limit = limit     # the cap is lifted for writing the report, not for checking it
-            body = self.mode.finished(body)
         except Exception as e:
             self.write_error = f"{e.__class__.__name__}: {str(e)[:200]}"
             notes = "\n".join(f"- {n}" for n in self.memory.notes) or "(no notes were saved)"
             body = (f"# {self.question}\n\nThe model could not be reached to write this report "
-                    f"({self.write_error}). These are the notes the research gathered.\n\n{notes}")
+                    f"({self.write_error}). These are the notes gathered so far.\n\n{notes}")
         finally:
             llm.usage.limit = limit
         report = body + source_list(body, self.ws.sources)
@@ -209,7 +201,7 @@ class Agent:
 
     def run(self, plan=None):
         plan = plan or self.make_plan()
-        self.research(plan)
+        self.work(plan)
         return self.write(plan)
 
 

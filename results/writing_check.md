@@ -1,5 +1,7 @@
 # Checking the draft against its sources: first trial
 
+The code for this was removed on 2026-12-19, as it was never switched on; commit 9404dc6 is the last with it.
+
 Tried on the five round-2 reports, without researching again (`python -m deep_research revise`).
 
 ## What was measured

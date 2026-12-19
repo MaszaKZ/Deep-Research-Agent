@@ -36,11 +36,10 @@ def ask(args):
             break
         plan = agent.make_plan(previous=plan, feedback=answer)
     print("\nResearching:")
-    stopped = agent.research(plan)
+    stopped = agent.work(plan)
     print(f"Stopped: {stopped}. Writing the report.")
     report = agent.write(plan)
     info = {"question": args.question, "stopped": stopped, "write_error": agent.write_error,
-            "report_check": agent.checked,
             "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
             "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
     write_text(folder / "run.json", json.dumps(info, indent=1))
@@ -88,7 +87,7 @@ def task(args):
             break
         plan = agent.make_plan(previous=plan, feedback=answer)
     print("\nWorking:")
-    stopped = agent.research(plan)
+    stopped = agent.work(plan)
     print(f"Stopped: {stopped}. Writing the report.")
     report = agent.write(plan)
     write_text(folder / "commands.json", json.dumps(terminal.log, ensure_ascii=False, indent=1))
@@ -153,8 +152,7 @@ def main(argv=None):
     q = sub.add_parser("queries", help="generate questions")
     q.add_argument("--n", type=int, default=10)
 
-    for name, text in (("run", "run the agent on the question set"), ("judge", "score the reports"),
-                       ("revise", "check saved reports against their sources, without researching again")):
+    for name, text in (("run", "run the agent on the question set"), ("judge", "score the reports")):
         s = sub.add_parser(name, help=text)
         s.add_argument("--ids", nargs="*")
         s.add_argument("--limit", type=int)
@@ -184,8 +182,6 @@ def main(argv=None):
     elif args.cmd == "judge":
         print(evals.judge_queries(evals.load_queries(args.ids, args.limit), support_k=args.support_k,
                                   only=args.only))
-    elif args.cmd == "revise":
-        print(evals.revise_runs(evals.load_queries(args.ids, args.limit)))
     elif args.cmd == "agreement":
         print(evals.agreement())
     elif args.cmd == "judge-check":

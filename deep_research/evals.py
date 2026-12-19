@@ -95,36 +95,11 @@ def run_queries(queries, redo=False, log=print, budget=None):
             shutil.rmtree(folder)
         making.rename(folder)
         info = {"question": q["question"], "stopped": agent.stopped, "write_error": agent.write_error,
-                "report_check": agent.checked,
                 "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
                 "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
         write_text(folder / "run.json", json.dumps(info, indent=1))
         log(f"  {agent.stopped}; {info['steps']} steps, ${info['cost_usd']}  (batch so far ${spent:.2f})")
     return failed
-
-
-def revise_runs(queries, log=print):
-    """Apply the check of a report against its sources to runs already saved, without
-    researching again. The result is written beside the report as report_checked.md, with the
-    changes in revisions.json; report.md is left as it was."""
-    from .agent import source_list
-    from .judge import body_of
-    from .tools import Workspace
-    from .verify import check_report
-    spent = 0.0
-    for q in queries:
-        folder = config.RUNS / q["id"]
-        draft = folder / "report.md"
-        if not draft.exists():
-            continue
-        ws = Workspace(folder)
-        log(f"[{q['id']}]")
-        spent += llm.usage.cost
-        llm.usage.reset(limit=config.MAX_USD)  # the same cap as a run, for each report
-        body, record = check_report(body_of(draft.read_text(encoding="utf-8")).rstrip(), ws, log=log)
-        write_text(folder / "report_checked.md", body + source_list(body, ws.sources))
-        write_text(folder / "revisions.json", json.dumps(record, ensure_ascii=False, indent=1))
-    return {"cost_usd": round(spent + llm.usage.cost, 4)}
 
 
 def parts_for(question):

@@ -24,7 +24,7 @@ from pathlib import Path
 from . import config
 from .tools import _schema
 
-OURS = ("reason", "notes", "plan_step", "looking_for")   # inputs the loop takes for itself
+OURS = ("reason", "notes", "looking_for")   # inputs the loop takes for itself
 
 
 class MCPTools:

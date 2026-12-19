@@ -55,9 +55,6 @@ _COMMON_TASK = {
 }
 
 
-_PLAN_STEP = {"type": "integer", "description": "The number of the research plan step this serves."}
-
-
 def _schema(name, description, properties, required, common=None):
     return {"name": name, "description": description,
             "parameters": {"type": "object", "properties": {**(common or _COMMON), **properties},
@@ -69,8 +66,7 @@ def _schema(name, description, properties, required, common=None):
 SCHEMAS = [
     _schema("web_search", "Search the web. Returns titles, links and short snippets only; a snippet is not the page.",
             {"query": {"type": "string"},
-             "page": {"type": "integer", "description": "Results page, from 1. Ask for 2, 3 ... to see more."},
-             "plan_step": _PLAN_STEP},
+             "page": {"type": "integer", "description": "Results page, from 1. Ask for 2, 3 ... to see more."}},
             ["query"]),
     _schema("web_fetch", "Read up to three web pages or PDFs at once. Each is saved as a numbered source and "
                          "you get a digest of what it says on your question.",
@@ -79,8 +75,7 @@ SCHEMAS = [
              "looking_for": {"type": "string", "description": "What you want to learn from these pages. The "
                                                                "reader who makes the digests is told."},
              "page": {"type": "integer", "description": "Leave out for digests. With a single address, give 1, 2, "
-                                                        "3 ... to see that document's raw text one page at a time."},
-             "plan_step": _PLAN_STEP},
+                                                        "3 ... to see that document's raw text one page at a time."}},
             ["urls"]),
     _schema("find_in_page", "Search a source you have already fetched for a keyword. Returns the lines that "
                             "contain it with the lines around them: for finding a name, number or term, or "
@@ -118,13 +113,6 @@ class Workspace:
         write_text(self.path / "pages" / f"{s['id']}.txt", text)
         write_text(self.path / "sources.json", json.dumps(self.sources, indent=1))
         return s
-
-    def tag(self, source, plan_step):
-        """Record that a source was read for a step of the research plan."""
-        steps = source.setdefault("plan_steps", [])
-        if plan_step not in steps:
-            steps.append(plan_step)
-            write_text(self.path / "sources.json", json.dumps(self.sources, indent=1))
 
     def source(self, ref):
         """A source by its number or its URL, or None."""

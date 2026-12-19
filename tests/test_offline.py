@@ -22,19 +22,6 @@ def fake_download(url):
     return "Widget prices", PAGE
 
 
-@pytest.fixture(autouse=True)
-def no_source_count_rule(monkeypatch):
-    """Most tests script a run of a few steps; the rule that every plan step needs two
-    sources would send each of them back. The tests of that rule turn it on."""
-    monkeypatch.setattr(config, "MIN_SOURCES_PER_STEP", 0)
-    monkeypatch.setattr(config, "CHECK_REPORT", False)  # likewise the check of the draft: its tests turn it on
-
-
-@pytest.fixture
-def source_count_rule(monkeypatch):
-    monkeypatch.setattr(config, "MIN_SOURCES_PER_STEP", 2)
-
-
 @pytest.fixture
 def ws(tmp_path):
     return Workspace(tmp_path / "run")
@@ -316,7 +303,7 @@ def test_report_is_written_when_the_cap_is_hit_with_a_summary_due(ws, tools):
     agent = make_agent(ws, tools, [search_step(i) for i in range(11)] + [llm.BudgetExceeded("cap")],
                        chat_text=chat_text)
     plan = agent.make_plan()
-    agent.research(plan)
+    agent.work(plan)
     over["budget"] = True
     report = agent.write(plan)
     assert agent.stopped == "spending cap"
@@ -714,7 +701,7 @@ def test_one_failing_question_does_not_stop_the_batch(project, monkeypatch):
         def __init__(self, question, ws, log=None):
             self.question, self.ws, self.stopped, self.write_error = question, ws, "finished", None
             self.memory = type("M", (), {"steps": []})()
-            self.checked, self.report_cut, self.digests_cut, self.notes_refused = None, False, 0, 0
+            self.report_cut, self.digests_cut, self.notes_refused = False, 0, 0
 
         def run(self):
             if "2" in self.question:
@@ -968,43 +955,6 @@ def test_the_agent_tells_its_reader_the_question_and_why_it_opened_the_page(ws):
     assert "A digest." in agent.memory.steps[0].observation
 
 
-def reviewing(replies, reviews):
-    """Like scripted(), but answers the review prompt from `reviews` in turn."""
-    inner, queue = scripted(replies), list(reviews)
-
-    def chat_json(system, user, model=None, **kw):
-        if "review a research agent" in system:
-            chat_json.asked += 1
-            return queue.pop(0) if queue else {"ready": True}
-        return inner(system, user, model=model, **kw)
-
-    chat_json.asked = 0
-    return chat_json
-
-
-def test_a_finish_with_gaps_is_sent_back_once(ws, tools, monkeypatch):
-    monkeypatch.setattr(config, "FINISH_REVIEWS", 1)
-    chat = reviewing([{"reason": "done", "action": "finish", "input": {}},
-                      search_step(1),
-                      {"reason": "done now", "action": "finish", "input": {}}],
-                     [{"ready": False, "gaps": ["Read the primary source", ""]}, {"ready": False, "gaps": ["More"]}])
-    agent = Agent("q", ws, tools=tools, chat_json=chat, chat_text=lambda *a, **k: "Report.", log=lambda *_: None)
-    agent.run()
-    steps = agent.memory.steps
-    assert agent.stopped == "finished" and [s.action for s in steps] == ["finish", "web_search"]
-    assert "- Read the primary source" in steps[0].observation
-    assert chat.asked == 1 and agent.mode.reviews == 1               # the second finish is accepted unreviewed
-
-
-def test_a_finish_is_not_reviewed_when_too_few_steps_remain(ws, tools):
-    chat = reviewing([search_step(1), search_step(2), {"reason": "", "action": "finish", "input": {}}],
-                     [{"ready": False, "gaps": ["More"]}])
-    agent = Agent("q", ws, tools=tools, chat_json=chat, chat_text=lambda *a, **k: "Report.",
-                  max_steps=5, log=lambda *_: None)
-    agent.run()
-    assert agent.stopped == "finished" and chat.asked == 0
-
-
 def test_a_review_that_cannot_be_asked_does_not_block_finishing(ws, tools):
     def chat(system, user, model=None, **kw):
         if "review a research agent" in system:
@@ -1060,11 +1010,11 @@ def test_chat_action_copes_with_no_arguments_and_with_an_action_written_as_text(
 
 def test_every_tool_the_program_runs_is_declared_with_the_inputs_it_takes():
     declared = {t["name"]: set(t["parameters"]["properties"]) - {"notes"} for t in tools_module.SCHEMAS}
-    assert declared == {"web_search": {"query", "page", "plan_step"}, "web_fetch": {"urls", "page", "plan_step", "looking_for"},
+    assert declared == {"web_search": {"query", "page"}, "web_fetch": {"urls", "page", "looking_for"},
                         "find_in_page": {"source", "keyword"}, "finish": set()}
 
 
-# -- breadth: several pages per fetch, and a count before finishing ---------------
+# -- breadth: several pages per fetch ------------------------------------------
 def test_one_fetch_reads_several_pages_and_leaves_out_the_rest(ws):
     t = Tools(ws, download_fn=lambda url: (f"Title of {url[-1]}", PAGE), reader=lambda title, text: f"digest of {title}")
     out = t.call("web_fetch", {"urls": [f"https://example.com/{c}" for c in "abcd"] + ["https://example.com/a"]})
@@ -1076,148 +1026,7 @@ def test_one_fetch_reads_several_pages_and_leaves_out_the_rest(ws):
     assert "[source 1]" in t.call("web_fetch", {"url": "https://example.com/a"})                # the old input still works
 
 
-def fetch_step(n, *names):
-    return {"reason": "", "action": "web_fetch",
-            "input": {"urls": [f"https://example.com/{x}" for x in names], "plan_step": n}}
-
-
-FINISH = {"reason": "", "action": "finish", "input": {}}
-
-
-def two_step_plan(replies):
-    chat = scripted(replies)
-
-    def chat_json(system, user, model=None, **kw):
-        if "plan research" in system:
-            return {"steps": [{"title": "History", "detail": "d"}, {"title": "Prices", "detail": "d"}]}
-        return chat(system, user, model=model, **kw)
-
-    return chat_json
-
-
-def test_finish_is_refused_until_every_plan_step_has_two_sources(ws, tools, source_count_rule):
-    agent = Agent("q", ws, tools=tools, chat_json=two_step_plan([
-        fetch_step(1, "a", "b"), fetch_step(2, "c"), FINISH, fetch_step("2", "d"), FINISH]),
-        chat_text=lambda *a, **k: "Report.", log=lambda *_: None)
-    agent.run()
-    steps = agent.memory.steps
-    assert [s.action for s in steps] == ["web_fetch", "web_fetch", "finish", "web_fetch"]
-    assert "- 2. Prices" in steps[2].observation and "History" not in steps[2].observation
-    assert agent.stopped == "finished"
-    assert {s["url"][-1]: s["plan_steps"] for s in ws.sources} == {"a": [1], "b": [1], "c": [2], "d": [2]}
-    assert "plan_step" not in steps[0].input            # the tool is not handed the label
-
-
-def test_the_source_count_gives_way_when_steps_are_running_out(ws, tools, source_count_rule):
-    agent = Agent("q", ws, tools=tools, chat_json=two_step_plan([fetch_step(1, "a"), search_step(1), FINISH]),
-                  chat_text=lambda *a, **k: "Report.", max_steps=5, log=lambda *_: None)
-    agent.run()
-    assert agent.stopped == "finished" and len(agent.memory.steps) == 2
-
-
-def test_a_model_that_insists_on_finishing_is_let_go_after_three_refusals(ws, tools, source_count_rule):
-    agent = Agent("q", ws, tools=tools, chat_json=two_step_plan([FINISH] * 10),
-                  chat_text=lambda *a, **k: "Report.", log=lambda *_: None)
-    agent.run()
-    assert agent.stopped == "finished" and [s.action for s in agent.memory.steps] == ["finish"] * 3
-
-
-# -- the check of a draft against its sources ------------------------------
-
 from deep_research import verify
-
-
-def ws_with_source(ws, text="Widgets cost 5 dollars. They were first sold in March."):
-    ws.add_source("https://example.com/widgets", "Widgets", text)
-    return ws
-
-
-def checker(lines):
-    def chat_json(system, user, model=None, **kw):
-        chat_json.asked.append(user)
-        return {"lines": lines}
-    chat_json.asked = []
-    return chat_json
-
-
-def test_check_rewrites_a_line_and_keeps_the_rest(ws):
-    ws_with_source(ws)
-    body = "# Widgets\n\nIntro without a citation.\n\n- Widgets cost 5 dollars since 2019 [1].\n- They first sold in March [1]."
-    ask = checker([{"n": 1, "ok": False, "rewrite": "Widgets cost 5 dollars [1].", "removed": "since 2019"},
-                   {"n": 2, "ok": True}])
-    out, record = verify.check_report(body, ws, ask)
-    assert out.splitlines() == ["# Widgets", "", "Intro without a citation.", "",
-                                "- Widgets cost 5 dollars [1].", "- They first sold in March [1]."]
-    assert (record["cited_lines"], record["rewritten"], record["removed"]) == (2, 1, 0)
-    assert "Widgets cost 5 dollars. They were first sold" in ask.asked[0] and len(ask.asked) == 1
-
-
-def test_check_drops_a_line_the_source_does_not_support(ws):
-    ws_with_source(ws)
-    out, record = verify.check_report("Widgets are blue [1].\n\nWidgets cost 5 dollars [1].", ws,
-                                      checker([{"n": 1, "ok": False, "rewrite": ""}]))
-    assert out.strip() == "Widgets cost 5 dollars [1]." and record["removed"] == 1
-
-
-@pytest.mark.parametrize("old, new", [
-    ("Widgets cost 5 dollars [1].", "Widgets cost 5 dollars [1][2]."),          # cites a source the line did not
-    ("Widgets cost 5 dollars [1].", "Widgets cost 5 dollars."),                 # loses its citation
-    ("Widgets cost 5 dollars [1].", "Widgets cost 5 dollars and " + "more " * 20 + "[1]."),  # grows
-    ("| Widget | 5 dollars [1] |", "| Widget 5 dollars [1] |"),                 # a table row changes shape
-    ("| Widget | 5 dollars [1] |", ""),                                         # a table row is dropped
-])
-def test_check_refuses_rewrites_that_break_the_report(old, new):
-    assert verify.acceptable(old, new) is None
-
-
-def test_check_keeps_list_markers_and_table_rows():
-    assert verify.acceptable("  - Widgets cost 5 dollars since 2019 [1].", "Widgets cost 5 dollars [1].") \
-        == "  - Widgets cost 5 dollars [1]."
-    assert verify.acceptable("| Widget | 5 dollars, 2019 [1] |", "| Widget | 5 dollars [1] |") \
-        == "| Widget | 5 dollars [1] |"
-
-
-def test_check_leaves_lines_alone_when_the_model_fails_or_rambles(ws):
-    ws_with_source(ws)
-    body = "Widgets cost 5 dollars since 2019 [1]."
-    def down(system, user, **kw):
-        raise RuntimeError("no reply")
-    out, record = verify.check_report(body, ws, down)
-    assert out == body and record["not_checked"] == 1
-    for reply in ("nonsense", [{"n": "x", "ok": False, "rewrite": "a [1]"}], [{"n": 9, "ok": False, "rewrite": "a [1]"}],
-                  [{"n": 1, "ok": "no", "rewrite": "a [1]"}], [{"n": 1, "ok": False}], [None]):
-        assert verify.check_report(body, ws, checker(reply))[0] == body
-
-
-def test_check_skips_headings_table_rules_and_unread_sources(ws):
-    ws_with_source(ws)
-    body = "## Prices [1]\n\n| Item | Price |\n|---|---|\n| Widget | 5 dollars [1] |\n\nGadgets cost 9 [7]."
-    assert [i for i, _ in verify.cited_lines(body, {1})] == [4]
-
-
-def test_a_long_source_is_shown_in_part(ws, monkeypatch):
-    monkeypatch.setattr(config, "CHECK_CHARS", 4000)
-    ws_with_source(ws, "filler words here. " * 2000 + "Widgets cost 5 dollars in Ruritania. " + "other text. " * 2000)
-    ask = checker([{"n": 1, "ok": True}])
-    verify.check_report("Widgets cost 5 dollars in Ruritania [1].", ws, ask)
-    assert "Ruritania. other" in ask.asked[0] and len(ask.asked[0]) < 6000
-
-
-def test_the_writer_keeps_the_draft_and_records_the_check(ws, tools, monkeypatch):
-    monkeypatch.setattr(config, "CHECK_REPORT", True)
-    agent = make_agent(ws, tools, [{"action": "web_fetch", "input": {"url": "https://example.com/long"}}],
-                       chat_text=lambda system, user, **k: "Widgets cost 5 dollars since 2019 [1].")
-    plain = agent.chat_json
-    def chat_json(system, user, model=None, **kw):
-        if "check lines of a draft" in system:
-            return {"lines": [{"n": 1, "ok": False, "rewrite": "Widgets cost 5 dollars [1]."}]}
-        return plain(system, user, model=model, **kw)
-    agent.chat_json = chat_json
-    report = agent.run()
-    assert report.startswith("Widgets cost 5 dollars [1].") and "## Sources" in report
-    assert "since 2019" in (ws.path / "report_draft.md").read_text(encoding="utf-8")
-    assert agent.checked == {"cited_lines": 1, "rewritten": 1, "removed": 0, "not_checked": 0}
-    assert json.loads((ws.path / "revisions.json").read_text(encoding="utf-8"))["changes"][0]["line"] == 1
 
 
 # -- the count of figures and dates found in the cited pages ---------------
@@ -1468,7 +1277,7 @@ def test_a_batch_stops_at_its_own_cap(project, monkeypatch):
 
     class FakeAgent:
         def __init__(self, question, ws, log=None):
-            self.question, self.ws, self.stopped, self.write_error, self.checked, self.report_cut = question, ws, "finished", None, None, False
+            self.question, self.ws, self.stopped, self.write_error, self.report_cut = question, ws, "finished", None, False
             self.digests_cut = self.notes_refused = 0
             self.memory = type("M", (), {"steps": []})()
 
@@ -1818,7 +1627,7 @@ def test_refused_notes_are_counted_even_on_the_step_that_finishes(ws, tools):
 def test_a_run_record_says_what_went_wrong_in_the_run(project, monkeypatch):
     class FakeAgent:
         def __init__(self, question, ws, log=None):
-            self.ws, self.stopped, self.write_error, self.checked = ws, "finished", None, None
+            self.ws, self.stopped, self.write_error = ws, "finished", None
             self.report_cut, self.digests_cut, self.notes_refused = True, 3, 2
             self.memory = type("M", (), {"steps": []})()
 
@@ -1899,7 +1708,7 @@ def test_a_new_note_or_source_leaves_the_history_before_it_reusable(ws, tools):
     agent = make_agent(ws, tools, [
         {"reason": "", "action": "web_fetch", "input": {"url": f"https://example.com/{i}"},
          "notes": [f"note {i}"]} for i in range(4)])
-    agent.research([{"title": "Find prices", "detail": "look them up"}])
+    agent.work([{"title": "Find prices", "detail": "look them up"}])
     prompts = agent.chat_json.prompts
     assert len(prompts) == 5 and "note 3" in prompts[-1] and "example.com/3" in prompts[-1]
     for step, (before, after) in enumerate(zip(prompts[1:], prompts[2:]), 1):
@@ -1976,14 +1785,13 @@ def test_the_end_of_the_models_own_thinking_is_kept_as_the_reason(client):
 def test_what_the_agent_is_looking_for_reaches_the_reader_and_not_the_tool(ws):
     seen = []
     agent = Agent("What do widgets cost?", ws, chat_json=scripted([{"action": "web_fetch", "input": {
-        "urls": ["https://example.com/a"], "looking_for": "the price list", "plan_step": 1}}]),
+        "urls": ["https://example.com/a"], "looking_for": "the price list"}}]),
         chat_text=lambda system, user, **k: seen.append(user) or "A digest.", log=lambda *_: None)
     agent.tools._download = fake_download
     agent.run()
     step = agent.memory.steps[0]
-    assert "opened this page: the price list" in seen[0] and "A digest." in step.observation
+    assert "page was opened: the price list" in seen[0] and "A digest." in step.observation
     assert step.input == {"urls": ["https://example.com/a"]} and step.reason == "the price list"
-    assert ws.sources[0]["plan_steps"] == [1]
 
 
 def test_another_kind_of_work_needs_only_a_mode(ws, tools):
@@ -1992,14 +1800,14 @@ def test_another_kind_of_work_needs_only_a_mode(ws, tools):
     class Haiku(Mode):
         plan_prompt, agent_prompt, report_prompt = "You plan research", "AGENT", "Write a haiku."
 
-        def not_yet(self, plan, left):
-            return None if self.agent.memory.steps else ("Not yet: look once.", "nothing read")
+        def after(self, action, result, refused):
+            return "seventeen"
 
     prompts = []
-    agent = make_agent(ws, tools, [{"action": "finish", "input": {}}], mode=Haiku,
+    agent = make_agent(ws, tools, [search_step(1)], mode=Haiku,
                        chat_text=lambda system, user, **k: prompts.append(system) or "A haiku.")
     assert agent.run() == "A haiku." and prompts == ["Write a haiku."]
-    assert [s.observation for s in agent.memory.steps] == ["Not yet: look once."]
+    assert [s.observation for s in agent.memory.steps] == ["seventeen"]
 
 
 class FakeMCP:
@@ -2049,19 +1857,12 @@ def test_the_web_tools_work_in_every_mode_with_every_input_they_offer(ws, tools,
     from deep_research.modes import Mode
     kw = {"terminal": Terminal(tmp_path / "work")} if kind == "task" else {"mode": Mode}
     agent = make_agent(ws, tools, [
-        {"action": "web_search", "input": {"query": "x", "plan_step": 1}},
-        {"action": "web_fetch", "input": {"urls": ["https://example.com/a"], "plan_step": 1, "looking_for": "a price"}}], **kw)
+        {"action": "web_search", "input": {"query": "x"}},
+        {"action": "web_fetch", "input": {"urls": ["https://example.com/a"], "looking_for": "a price"}}], **kw)
     agent.run([{"title": "Look", "detail": ""}])
     first, second = agent.memory.steps
     assert first.observation.startswith("Results for") and "[source 1]" in second.observation
     assert second.reason == "a price"
-
-
-def test_a_fetch_turned_down_as_a_repeat_does_not_count_for_another_plan_step(ws, tools):
-    fetch = lambda n: {"action": "web_fetch", "input": {"urls": ["https://example.com/a"], "plan_step": n}}
-    agent = make_agent(ws, tools, [fetch(1), fetch(2)])
-    agent.run([{"title": "a", "detail": ""}, {"title": "b", "detail": ""}])
-    assert "already did exactly this" in agent.memory.steps[1].observation and ws.sources[0]["plan_steps"] == [1]
 
 
 def test_a_long_input_to_an_outside_tool_stays_out_of_later_prompts(ws, tools):

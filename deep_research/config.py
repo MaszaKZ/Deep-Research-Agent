@@ -55,24 +55,10 @@ READER_CHARS = int(os.environ.get("DR_READER_CHARS", "20000"))
 USE_READER = os.environ.get("DR_READER", "1") == "1"
 # Pages one web_fetch may read.
 FETCH_BATCH = int(os.environ.get("DR_FETCH_BATCH", "3"))
-# A "finish" is not accepted while a plan step has fewer sources read for it than this
-# (counted by program from the plan step each fetch names), unless steps are running out.
-# Off (0) by default. With 2, runs read three times the sources and cost three times as much,
-# and no score moved (results/iteration2.md). It also counts labels, not evidence.
-MIN_SOURCES_PER_STEP = int(os.environ.get("DR_MIN_SOURCES_PER_STEP", "0"))
-# How many times a "finish" is checked against the plan before it is accepted.
-# Off (0) by default: in five runs it sent the agent back once (results/iteration1.md).
-FINISH_REVIEWS = int(os.environ.get("DR_FINISH_REVIEWS", "0"))
 # After this many searches in a row with no page read, the agent is told to read one.
 SEARCH_STREAK = int(os.environ.get("DR_SEARCH_STREAK", "3"))
 
-# Before a report is kept, each cited line is checked against the text of its sources.
-# Off by default: in its first trial it cost more than the research itself and, on long pages,
-# took out detail that the page does give (see results/writing_check.md).
 REPORT_TOKENS = int(os.environ.get("DR_REPORT_TOKENS", "12000"))   # room for the report, reasoning included
-CHECK_REPORT = os.environ.get("DR_CHECK_REPORT", "0") == "1"
-CHECK_CHARS = int(os.environ.get("DR_CHECK_CHARS", "30000"))   # source text shown per check
-CHECK_LINES = int(os.environ.get("DR_CHECK_LINES", "6"))       # draft lines per check
 # How much source text the judge sees for one statement in the support check.
 SUPPORT_CHARS = int(os.environ.get("DR_SUPPORT_CHARS", "12000"))
 FETCH_MAX_BYTES = 8_000_000
