@@ -11,7 +11,7 @@ Made on 11 December 2026 with the redesigned judge (judge `openai/gpt-6.1-terra`
 one run). A fall counts as noticed only if it is at least 0.5 on a 1 to 5 score, or 0.25 on the
 share of statements supported.
 
-What changed since the earlier result, kept in `judge_check_old.md`:
+What changed since the earlier result, kept in `earlier/judge_check_old.md`:
 
 - "Numbers changed" is now judged on the statements whose numbers were changed, the same ones
   before and after. Before, a random sample of eight held only three of them.

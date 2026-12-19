@@ -14,7 +14,7 @@ QUERIES = ROOT / "queries.jsonl"
 # lower and its other scores about the same (results/models.md).
 AGENT_MODEL = os.environ.get("DR_AGENT_MODEL", "deepseek/deepseek-v4.1-flash")
 SUMMARY_MODEL = os.environ.get("DR_SUMMARY_MODEL", AGENT_MODEL)
-# Chosen with `judge-check` on one report (results/judge_models.md): it reacted to a scrambled
+# Chosen with `judge-check` on one report (results/earlier/judge_models.md): it reacted to a scrambled
 # order and a missing half more than openai/gpt-4.1 did, at a lower price. It is also harsher
 # on an undamaged report, and no judge has been compared with a person's scores.
 JUDGE_MODEL = os.environ.get("DR_JUDGE_MODEL", "openai/gpt-6.1-terra")
@@ -76,14 +76,14 @@ WEB_SECONDS = int(os.environ.get("DR_WEB_SECONDS", "240"))
 # How long a server of outside tools (mcp_client.py) may take to start, or to answer a call.
 MCP_SECONDS = int(os.environ.get("DR_MCP_SECONDS", "60"))
 
-# Memory: the most recent steps stay word for word; older ones are summarised
-# in groups of CHUNK_STEPS, in order.
 # The terminal (task mode): how long a command may run, how much of its output is shown
 # (all of it is saved to a file), and how large a file the agent may write.
 COMMAND_SECONDS = int(os.environ.get("DR_COMMAND_SECONDS", "60"))
 COMMAND_CHARS = int(os.environ.get("DR_COMMAND_CHARS", "4000"))
 WRITE_CHARS = int(os.environ.get("DR_WRITE_CHARS", "200000"))
 
+# Memory: the most recent steps stay word for word; older ones are summarised
+# in groups of CHUNK_STEPS, in order.
 KEEP_RECENT = int(os.environ.get("DR_KEEP_RECENT", "6"))
 CHUNK_STEPS = int(os.environ.get("DR_CHUNK_STEPS", "5"))
 # Room for one summary, reasoning included; the summary itself is at most 120 words. A model that

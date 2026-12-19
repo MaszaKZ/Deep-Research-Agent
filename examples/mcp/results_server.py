@@ -23,7 +23,7 @@ def search(words: str) -> str:
     tried, what they cost). Returns the matching paragraphs, best first, each with its file."""
     wanted = set(re.findall(r"\w+", words.lower()))
     found = []
-    for f in sorted(RESULTS.glob("*.md")):
+    for f in sorted(RESULTS.rglob("*.md")):
         for part in re.split(r"\n\s*\n", f.read_text(encoding="utf-8")):
             score = len(wanted & set(re.findall(r"\w+", part.lower())))
             if score:
@@ -35,7 +35,7 @@ def search(words: str) -> str:
 @server.tool(annotations=reads)
 def read(file: str) -> str:
     """Read one result file whole, by the name search gives, such as models.md."""
-    names = {f.name: f for f in RESULTS.glob("*.md")}
+    names = {f.name: f for f in RESULTS.rglob("*.md")}
     return names[file].read_text(encoding="utf-8") if file in names else "No such file. There are: " + ", ".join(names)
 
 

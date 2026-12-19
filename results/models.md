@@ -65,6 +65,6 @@ had been doubled was paid for a third and fourth time, and that a summary that c
 
 Asked what this project's experiments found about the judge and the second iteration, with the example server
 (`--mcp examples/mcp/mcp.json`), the agent used only the server's tools, in 7 steps for $0.012. It cited the result files
-as numbered sources, and the three costs per run it reported match `iteration2.md`.
+as numbered sources, and the three costs per run it reported match `earlier/iteration2.md`.
 
 Cost of everything on this page: about $1.27.

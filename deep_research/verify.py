@@ -13,7 +13,7 @@ def _is_rule(line):
 #
 # What it can and cannot say. A figure that is found may be on the page in another connection,
 # so "found" is weak evidence: in a control where each line is checked against pages from a
-# different question, a share of figures is still "found" by chance (results/writing_check.md
+# different question, a share of figures is still "found" by chance (results/earlier/writing_check.md
 # gives the numbers). A figure that is NOT found on any cited page is strong evidence that the
 # report says something its source does not. Names are not counted: matched as bare words they
 # are found almost anywhere, and most capitalised words in a report are not names at all.

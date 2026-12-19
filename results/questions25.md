@@ -60,10 +60,10 @@ By use case (agent, rubric means):
 - On the five questions with a Claude reference the agent is behind on coverage (3.98 against 4.56) and
   makes 54% of the reference's key points. Five questions, one run each: differences of a few tenths are
   within noise.
-- These scores are not comparable with `baseline.md`, `iteration1.md` or `iteration2.md`: the judge, the
+- These scores are not comparable with the rounds in `earlier/`: the judge, the
   rubric and the agent all changed.
 - The accuracy score is coarse. It rests on two checks, took only the values 3, 4 and 5 here, and no
   longer asks the judge what it knows to be false, so it measures internal consistency, not truth.
-- The judge is validated against deliberately damaged reports only (`judge_check.md`). No human scores
-  exist yet, and the rubric's scales are choices made without them.
+- The judge is validated against damaged reports (`judge_check.md`) and other judges (`judging.md`). No human scores
+  exist, and the rubric's scales are choices made without them.
 - The 20 new questions have no reference reports.
