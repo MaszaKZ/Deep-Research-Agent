@@ -24,4 +24,4 @@ What changed since the earlier result, kept in `judge_check_old.md`:
   counts only if the words it quotes are in the report.
 
 This shows the judge reacts to four kinds of gross damage on one report. It does not show its
-scores agree with a person's: `human_scores.csv` is still empty.
+scores agree with a person's. Two more reports and two more judges are in `judging.md`, and the picture is less good.

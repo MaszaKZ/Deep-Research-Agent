@@ -4,7 +4,8 @@
   python -m deep_research queries --n 10            add generated questions to queries.jsonl
   python -m deep_research run [--ids q01 q02]       run the agent on the question set
   python -m deep_research judge [--ids q01]         score the reports
-  python -m deep_research agreement                 judge scores against human_scores.csv
+  python -m deep_research check                     score the failure questions, by program
+  python -m deep_research judges --models A B       have other models judge the same reports
   python -m deep_research judge-check [--run DIR]   does the judge notice a damaged report?
   python -m deep_research task "what to do" --dir FOLDER
                                                     carry out a task in a folder with a terminal;
@@ -19,7 +20,7 @@ from datetime import datetime
 from . import config, damage, evals, llm
 from .agent import Agent, format_plan
 from .terminal import Terminal
-from .tools import Workspace, write_text
+from .tools import WEB, Workspace, write_text
 
 
 def ask(args):
@@ -41,7 +42,7 @@ def ask(args):
     report = agent.write(plan)
     info = {"question": args.question, "stopped": stopped, "write_error": agent.write_error,
             "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
-            "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
+            "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, "web": WEB["how"], **llm.usage.as_dict()}
     write_text(folder / "run.json", json.dumps(info, indent=1))
     print("\n" + report)
     print(f"\nSaved to {folder / 'report.md'}  ({info['steps']} steps, {info['calls']} model calls, "
@@ -94,7 +95,7 @@ def task(args):
     count = lambda d: sum(1 for c in terminal.log if c["decision"] == d)
     info = {"task": args.task, "workdir": str(terminal.workdir), "stopped": stopped, "write_error": agent.write_error,
             "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
-            "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL,
+            "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, "web": WEB["how"],
             "commands": {"allowed": count("allow"), "asked": count("ask"), "refused": count("deny"),
                          "not_approved": sum(1 for c in terminal.log if c.get("answer") == "no")},
             **llm.usage.as_dict()}
@@ -104,24 +105,42 @@ def task(args):
 
 
 def judge_check(args):
-    """Score one saved run's report next to damaged copies of it."""
-    folders = [args.run] if args.run else sorted(
-        (d for d in config.RUNS.iterdir() if (d / "report.md").exists() and (d / "run.json").exists()
-         and "question" in json.loads((d / "run.json").read_text(encoding="utf-8"))),
-        key=lambda d: d.stat().st_mtime)[-1:]
+    """Score saved runs' reports next to damaged copies of them."""
+    finished = sorted((d for d in config.RUNS.iterdir() if (d / "report.md").exists() and (d / "run.json").exists()
+                       and "question" in json.loads((d / "run.json").read_text(encoding="utf-8"))),
+                      key=lambda d: d.stat().st_mtime) if config.RUNS.exists() else []
+    folders = [config.RUNS / r for r in args.run] if args.run else finished[-1:]
     if not folders:
         print("No finished run to check.")
         return
-    folder = config.RUNS / folders[0] if not hasattr(folders[0], "exists") else folders[0]
-    question = json.loads((folder / "run.json").read_text(encoding="utf-8"))["question"]
-    report = (folder / "report.md").read_text(encoding="utf-8")
     llm.usage.reset(limit=config.JUDGE_MAX_USD)
-    print(f"Run: {folder.name}")
-    rows, _, _ = damage.check(question, report, Workspace(folder), support_k=args.support_k)
-    text = damage.table(rows)
+    by_run = {}
+    for folder in folders:
+        question = json.loads((folder / "run.json").read_text(encoding="utf-8"))["question"]
+        print(f"Run: {folder.name}")
+        try:
+            by_run[folder.name], _, _ = damage.check(question, (folder / "report.md").read_text(encoding="utf-8"),
+                                                     Workspace(folder), support_k=args.support_k)
+        except llm.BudgetExceeded:
+            print(f"stopped at the judging cap of ${config.JUDGE_MAX_USD:.2f}")
+            break
+        except Exception as e:   # one report that cannot be checked must not cost the others
+            print(f"not checked ({e.__class__.__name__}: {str(e)[:150]})")
+    text = "\n\n".join(f"Run: {run}\n\n{damage.table(rows)}" for run, rows in by_run.items())
+    name = "judge_check_last.md"
+    if len(by_run) > 1:
+        text, name = f"{len(by_run)} reports\n\n{damage.summary(by_run)}\n\n{text}", "judge_check_several.md"
     config.RESULTS.mkdir(exist_ok=True)
-    write_text(config.RESULTS / "judge_check.md", f"Run: {folder.name}\n\n{text}\n")
+    write_text(config.RESULTS / name, text + "\n")
     print("\n" + text + f"\n\ncost ${llm.usage.cost:.4f}")
+
+
+def over_mcp():
+    """Web search and fetch through the project's own MCP server, for as long as the program runs."""
+    from . import web_mcp
+    web = web_mcp.use()
+    if web:
+        atexit.register(web.close)
 
 
 def main(argv=None):
@@ -163,12 +182,17 @@ def main(argv=None):
                                       help="score only these systems (e.g. agent); keep the others' scores")
     sub.choices["judge"].add_argument("--support-k", type=int, default=8,
                                       help="cited statements to check per report")
-    sub.add_parser("agreement", help="judge scores against human_scores.csv")
+    sub.add_parser("check", help="score the questions that test a kind of failure, by program")
+    js = sub.add_parser("judges", help="have other models judge the reports already scored, and compare")
+    js.add_argument("--models", nargs="*", default=[], metavar="MODEL", help="with none, compares the scores already saved")
+    js.add_argument("--max-usd", type=float, default=0.25)
     jc = sub.add_parser("judge-check", help="does the judge notice a damaged report?")
-    jc.add_argument("--run", help="a folder name under runs/ (default: the latest finished run)")
+    jc.add_argument("--run", nargs="*", help="folder names under runs/ (default: the latest finished run)")
     jc.add_argument("--support-k", type=int, default=8)
 
     args = p.parse_args(argv)
+    if args.cmd in ("ask", "task", "run"):
+        over_mcp()
     if args.cmd == "ask":
         ask(args)
     elif args.cmd == "task":
@@ -182,8 +206,10 @@ def main(argv=None):
     elif args.cmd == "judge":
         print(evals.judge_queries(evals.load_queries(args.ids, args.limit), support_k=args.support_k,
                                   only=args.only))
-    elif args.cmd == "agreement":
-        print(evals.agreement())
+    elif args.cmd == "check":
+        print(evals.check_failures(evals.load_queries()))
+    elif args.cmd == "judges":
+        print(evals.other_judges(evals.load_queries(), args.models, args.max_usd) if args.models else evals.compare_judges())
     elif args.cmd == "judge-check":
         judge_check(args)
 

@@ -28,10 +28,12 @@ OURS = ("reason", "notes", "looking_for")   # inputs the loop takes for itself
 
 
 class MCPTools:
-    def __init__(self, path, approve=None):
-        """`approve(call, why)` returns "yes", "no" or "always", as for terminal commands."""
+    def __init__(self, path, approve=None, seconds=None):
+        """`path` is the file, or its "mcpServers" as a dict. `approve(call, why)` returns "yes",
+        "no" or "always", as for terminal commands. `seconds`: how long a call may take."""
+        self.seconds = seconds
         try:
-            servers = json.loads(Path(path).read_text(encoding="utf-8"))["mcpServers"]
+            servers = path if isinstance(path, dict) else json.loads(Path(path).read_text(encoding="utf-8"))["mcpServers"]
             if not isinstance(servers, dict) or not all(isinstance(s, dict) for s in servers.values()):
                 raise TypeError("mcpServers must map each server's name to its entry")
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -159,14 +161,14 @@ class MCPTools:
                 return False, f"Not run: the person did not approve {name}. Do not try it another way."
         try:
             out = asyncio.run_coroutine_threadsafe(
-                asyncio.wait_for(t["session"].call_tool(t["tool"], args), config.MCP_SECONDS), self._loop).result()
+                asyncio.wait_for(t["session"].call_tool(t["tool"], args), self.seconds or config.MCP_SECONDS), self._loop).result()
         except Exception as e:
             if t["reads"]:
                 return False, f"{name} could not be reached ({e.__class__.__name__}: {str(e)[:200]})."
             # Not worded as a failure to reach it: that invites a second try, and the first may have worked.
             self._always.discard(name)   # so a second try is put to the person
             late = isinstance(e, (TimeoutError, asyncio.TimeoutError))
-            return False, (f"{name} " + (f"did not answer within {config.MCP_SECONDS} seconds" if late else
+            return False, (f"{name} " + (f"did not answer within {self.seconds or config.MCP_SECONDS} seconds" if late else
                                          f"stopped answering ({e.__class__.__name__}: {str(e)[:200]})")
                            + ". It may still have done what was asked. Check before asking for it again.")
         text = "\n".join(c.text for c in out.content if getattr(c, "text", None)).strip()

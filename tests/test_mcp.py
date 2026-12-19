@@ -183,3 +183,22 @@ def test_an_entry_that_cannot_work_says_why(tmp_path, monkeypatch):
     path.write_text(json.dumps({"mcpServers": [{"command": "python"}]}), encoding="utf-8")
     with pytest.raises(RuntimeError, match="does not name MCP servers"):
         MCPTools(path)
+
+
+def test_the_agents_own_web_tools_run_over_a_real_server(monkeypatch):
+    """An address the agent never opens, so nothing is asked of the network."""
+    from deep_research import tools, web_mcp
+    monkeypatch.setattr(config, "WEB", "mcp")
+    before = dict(tools.WEB)
+    web = web_mcp.use()
+    try:
+        assert tools.WEB["how"] == "mcp"
+        told = []
+        for fetch in (tools.download, tools.WEB["fetch"]):
+            with pytest.raises(ValueError) as e:
+                fetch("http://127.0.0.1:9/x")
+            told.append(str(e.value))
+        assert told[0] == told[1] and told[0]          # the same words, with the server or without
+    finally:
+        tools.WEB.update(before)
+        web.close()

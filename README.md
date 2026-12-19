@@ -14,6 +14,9 @@ how good its reports are. Coursework for lecture 4.4 (LLM agents).
      scrapes public search pages through the `ddgs` package, which is free but refused often.
      `DR_SEARCH_PROVIDER=scrape` uses only the free path. Each run's `run.json` counts how its
      searches were answered.
+     Searching and fetching go through an MCP server of this project's own
+     (`deep_research/web_mcp.py`), which the program starts and stops itself. `DR_WEB=direct`
+     calls them without it, and so does a computer without the `mcp` package.
    - `web_fetch`: read a page or PDF, one page of text at a time
    - `find_in_page`: keyword search inside a source already fetched
    - `finish`
@@ -28,7 +31,7 @@ class in `modes.py`: `Research`, and `Task` for work in a folder with a terminal
 class. The model is not asked to write out a reason for each action; the end of its own thinking is kept instead.
 
 The agent's model is deepseek-v4.1-flash. On three questions it cost half as much as gemini-3.8-flash, with a slightly
-lower accuracy score and the others about the same (`results/models.md`). `DR_AGENT_MODEL` sets another.
+lower accuracy score, which other judges do not confirm (`results/models.md`). `DR_AGENT_MODEL` sets another.
 
 ## How the context is kept small
 
@@ -65,10 +68,17 @@ pages, the notes, the report and what it cost.
 ```powershell
 .venv\Scripts\python -m deep_research run --limit 5     # agent reports for queries.jsonl
 .venv\Scripts\python -m deep_research judge --limit 5   # scores, written to results/
-.venv\Scripts\python -m deep_research agreement         # judge against your own scores
-.venv\Scripts\python -m deep_research queries --n 45    # grow the question set
-.venv\Scripts\python -m deep_research judge-check     # does the judge notice a damaged report?
+.venv\Scripts\python -m deep_research check             # the failure questions, scored by program, free
+.venv\Scripts\python -m deep_research judges            # the judge against other judging models (--models asks more)
+.venv\Scripts\python -m deep_research judge-check       # does the judge notice a damaged report? (--run for several)
+.venv\Scripts\python -m deep_research queries --n 10    # add generated questions
 ```
+
+The set has 50 questions. 25 are open research questions of five kinds, read by the judge. 25
+(`f01` to `f25`) each test one way an agent goes wrong, and have an answer a program can look for:
+a false premise, nothing to find, one exact figure, two things to look up, and an answer that has
+changed over time. The agent answered all 25 (`results/failures.md`), so they are too easy to tell
+good agents apart; they are there to catch one that gets worse.
 
 - **Counted by program (free):** words, citations, sources read and cited,
   citations to sources never read, paragraphs with no citation.
@@ -85,36 +95,29 @@ pages, the notes, the report and what it cost.
 - **Against other systems:** save a report from Gemini or ChatGPT deep research
   for the same question as `references/<id>/<name>.md`. It gets the same rubric
   scores, and the judge counts how many of its key points the agent also makes.
-- **Checking the judge:** put your own scores in `human_scores.csv`
-  (`id,system,coverage,accuracy,citations,clarity,structure`; system is `agent`
-  or the reference file's name). `agreement` shows how often the judge matches.
-
+- **Checking the judge against other models:** `judges` has other models answer the same
+  questions about the same reports, and shows how often their scores are close and whether
+  they put the reports in the same order.
 - **Checking the judge against damage:** `judge-check` damages a report by program in four
   ways (citations removed, second half removed, order scrambled, numbers changed) and shows
   whether the score each should lower falls by a real margin. The saved result
-  (`results/judge_check.md`) shows the judge reacting to the first three and NOT to changed
-  numbers, so the statement check is not yet a tested measure of wrong figures.
+  (`results/judging.md`) covers three reports.
 
 ### What the scores cannot tell you
 
 These limits were found by review, and the results in `results/` should be read with them.
 
-- **No score has been compared with a person's.** `human_scores.csv` is empty. Until it is
-  filled in, every rubric number here is one model's opinion.
-- **The rubric is coarse and several of its checks never vary.** Each criterion is three or
-  four yes/partly/no answers. Across the 15 agent reports scored, five of the thirteen checks
-  were never answered "yes" (the Claude references fail the same ones), so clarity only ever
-  takes two values and accuracy cannot exceed 3.7.
+- **No person has graded any report.** What stands behind the judge is other models' scores and
+  damage made by program (`results/judging.md`).
+- **Only the citation score holds up well.** Two other judges put the reports in a different order
+  on accuracy, clarity and structure. The coverage score did not fall when half of a report was
+  cut, in two of three reports.
 - **Five questions, one run each, cannot show a modest change.** One changed answer on one
   report moves a five-report mean by about 0.13, which is the size of most differences between
   the rounds in `results/`.
-- **The accuracy check asks the judge what it knows to be false**, which for recent events
-  tests the judge's memory as much as the report.
 - **The statement check sees passages, not always the page**, and a statement comes out
   "partly" whether its unmentioned detail is right or wrong. About 70% of sampled statements
   are "partly".
-- **Every saved run predates the latest fixes.** About half the page digests in those runs
-  were cut off by an output limit, which the results files now note.
 
 ## Task mode: a terminal, with permission control
 
@@ -163,7 +166,6 @@ with known answers (kept out of the working folder), and `task.txt` is the task.
 MCP clients use. The example server searches this project's own results:
 
 ```powershell
-.venv\Scripts\python -m pip install mcp
 .venv\Scripts\python -m deep_research ask "What did this project's experiments find about the judge?" --mcp examples/mcp/mcp.json
 ```
 
@@ -201,4 +203,4 @@ written here by hand, is in `results/frameworks.md`.
 ```
 
 The tests use scripted model replies and fake web tools, so they cost nothing. `tests/test_mcp.py` starts real server
-processes; it runs once `mcp` is installed beside pytest and is skipped until then.
+processes; it is skipped where the `mcp` package is not installed.

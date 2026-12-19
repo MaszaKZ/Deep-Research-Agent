@@ -164,7 +164,7 @@ def _paragraphs(body):
             if len(p.split()) >= 25 and not p.lstrip().startswith(("#", "|"))]
 
 
-def rubric(question, report, parts=None, chat_json=llm.chat_json):
+def rubric(question, report, parts=None, chat_json=llm.chat_json, model=None):
     """{criterion: {"score": 1-5, "why": what cost it marks, "marks": {check: 0-1}}}."""
     if parts is None:
         parts = question_parts(question, chat_json)
@@ -176,7 +176,7 @@ def rubric(question, report, parts=None, chat_json=llm.chat_json):
             "\n".join(f"{i}. {p}" for i, p in enumerate(parts, 1)) +
             f"\n\nQuestions to answer yes, partly or no:\n{asked}\n\nProblems to look for:\n{looked}"
             f"\n\nCounted by program:\n{facts(report)}\n\nReport:\n{report}")
-    out = chat_json(prompts.RUBRIC, user, model=config.JUDGE_MODEL, temperature=0, max_tokens=8000)
+    out = chat_json(prompts.RUBRIC, user, model=model or config.JUDGE_MODEL, temperature=0, max_tokens=8000)
 
     def rows(key):
         return [r for r in (out.get(key) if isinstance(out.get(key), list) else []) if isinstance(r, dict)]

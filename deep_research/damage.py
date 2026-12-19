@@ -64,7 +64,7 @@ def numbers_changed(report):
             return str(int(text) + 3)
         if "." in text:
             whole, frac = text.split(".")
-            return f"{int(whole) * 3 + 1}.{frac}"
+            return f"{int(whole.replace(',', '')) * 3 + 1}.{frac}"
         return str(int(text.replace(",", "")) * 3 + 1)
 
     held = re.sub(CITATION, hold, body)
@@ -123,4 +123,16 @@ def table(rows):
     for r in rows:
         lines.append(f"| {r['damage']} | {r['target']} | {r['original']} | {r['damaged']} | "
                      f"{'not compared' if r['noticed'] is None else 'yes' if r['noticed'] else 'NO'} |")
+    return "\n".join(lines)
+
+
+def summary(by_run):
+    """One line for each kind of damage over several reports: {run: rows from check()}."""
+    lines = ["| damage | score it should lower | reports | noticed | mean fall | not noticed in |", "|---|---|---|---|---|---|"]
+    for name, (_, target) in DAMAGES.items():
+        rows = {run: next(r for r in got if r["damage"] == name) for run, got in by_run.items()}
+        told = {run: r for run, r in rows.items() if r["noticed"] is not None}
+        fall = [r["original"] - r["damaged"] for r in told.values()]
+        lines.append(f"| {name} | {target} | {len(told)} | {sum(r['noticed'] for r in told.values())} | "
+                     f"{sum(fall) / len(fall):.2f} | " * bool(fall) + f"{', '.join(run for run, r in told.items() if not r['noticed']) or '-'} |")
     return "\n".join(lines)

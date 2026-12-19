@@ -23,6 +23,10 @@ Three questions drawn at random (seed 2026) from those that finished on their ow
 (4.67 and 4.33 against 5.00) and its other scores about the same. It is now the default for its cost
 (`DR_AGENT_MODEL`). The restructured loop changed no score by more than three reports can resolve.
 
+**Do not read the accuracy, clarity and structure rows.** Other judges do not agree with this one on them
+(`judging.md`, made after this page). That includes the lower accuracy score of DeepSeek. The rows that hold up are cost,
+sources, citations, statements supported, and figures found in sources.
+
 **The step limit may have shaped the DeepSeek reports.** Five of its six runs finished at step 19 and one stopped at the
 limit of 20. The Gemini runs finished in 8 to 14 steps.
 

@@ -7,7 +7,6 @@ RUNS = ROOT / "runs"
 RESULTS = ROOT / "results"
 REFERENCES = ROOT / "references"
 QUERIES = ROOT / "queries.jsonl"
-HUMAN_SCORES = ROOT / "human_scores.csv"
 
 # Model names as OpenRouter lists them. The judge is a different model from the
 # agent so that it does not grade its own writing. The agent's model was google/gemini-3.8-flash
@@ -65,6 +64,10 @@ FETCH_MAX_BYTES = 8_000_000
 FETCH_TIMEOUT = 20   # seconds without any data
 FETCH_SECONDS = 45   # seconds for a whole download
 
+# How web search and fetch are reached: "mcp", through a server of this project's own
+# (web_mcp.py), or "direct". A search or a page may take a while, so it has a limit of its own.
+WEB = os.environ.get("DR_WEB", "mcp")
+WEB_SECONDS = int(os.environ.get("DR_WEB_SECONDS", "240"))
 # How long a server of outside tools (mcp_client.py) may take to start, or to answer a call.
 MCP_SECONDS = int(os.environ.get("DR_MCP_SECONDS", "60"))
 

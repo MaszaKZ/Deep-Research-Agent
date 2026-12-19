@@ -1,24 +1,26 @@
 """Run the agent over a set of questions, score the reports, and compare.
 
 Files, all under the project folder:
-  queries.jsonl                 one {"id", "use_case", "question"} per line
+  queries.jsonl                 one {"id", "use_case", "question"} per line; with "expect" as well,
+                                the question tests a kind of failure and a program scores it
   runs/<id>/report.md           the agent's report for that question
   references/<id>/<name>.md     a report on the same question from another
                                 system (for example Gemini or ChatGPT deep
                                 research), pasted in by hand
-  human_scores.csv              your own 1-5 scores, to check the judge against
   results/scores.jsonl          one line per (question, system)
   results/summary.md            the tables
+  results/failures.jsonl        the failure questions, scored by program
+  results/judges.jsonl          the same reports scored by other judging models
 
 One question failing does not stop the others, and each score is saved as soon
 as it exists."""
-import csv
 import json
+import re
 import shutil
 
 from . import config, judge, llm, prompts
 from .agent import Agent
-from .tools import Workspace, write_text
+from .tools import WEB, Workspace, write_text
 from .verify import grounding
 
 USE_CASES = ["survey of a technical field", "comparison of options for a decision",
@@ -96,7 +98,8 @@ def run_queries(queries, redo=False, log=print, budget=None):
         making.rename(folder)
         info = {"question": q["question"], "stopped": agent.stopped, "write_error": agent.write_error,
                 "report_cut": agent.report_cut, "digests_cut": agent.digests_cut,
-                "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL, **llm.usage.as_dict()}
+                "notes_refused": agent.notes_refused, "steps": len(agent.memory.steps), "agent_model": config.AGENT_MODEL,
+                "web": WEB["how"], **llm.usage.as_dict()}
         write_text(folder / "run.json", json.dumps(info, indent=1))
         log(f"  {agent.stopped}; {info['steps']} steps, ${info['cost_usd']}  (batch so far ${spent:.2f})")
     return failed
@@ -139,6 +142,8 @@ def judge_queries(queries, support_k=8, only=None, log=print):
     llm.usage.reset(limit=config.JUDGE_MAX_USD)
     try:
         for q in queries:
+            if q.get("expect"):
+                continue   # scored by check_failures
             systems = systems_for(q["id"])
             for name, (report, ws) in systems.items():
                 if only and name not in only:
@@ -222,44 +227,102 @@ def summary(rows):
     return text
 
 
-def agreement():
-    """How closely the judge's scores match the human scores in human_scores.csv."""
-    scores = _jsonl(config.RESULTS / "scores.jsonl")
-    if not scores:
-        return "No judge scores yet. Run `judge` first."
-    if not config.HUMAN_SCORES.exists():
-        return f"No human scores: {config.HUMAN_SCORES} does not exist."
-    judged = {(r["id"].strip().lower(), r["system"].strip().lower()): r["rubric"] for r in scores}
-    pairs = {c: [] for c in judge.CRITERIA}
-    unmatched, unreadable = [], 0
-    with config.HUMAN_SCORES.open(encoding="utf-8-sig", newline="") as f:  # -sig: Excel adds a marker
-        for row in csv.DictReader(f):
-            row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
-            key = (row.get("id", "").lower(), row.get("system", "").lower())
-            if not any(key):
+# -- questions that test a kind of failure -------------------------------------------
+def meets(expect, body):
+    """Which of the things a right answer must say are missing: each is a list of patterns, any of
+    which will do. Figures and names, not wording, as far as the question allows."""
+    text = re.sub(r"[*_`]", "", body)
+    return [group[0] for group in expect if not any(re.search(p, text, re.I) for p in group)]
+
+
+def check_failures(queries):
+    """Score the questions that have "expect", by program: a report is right when it says
+    everything expected. Also counted: citations to sources it never read."""
+    rows = []
+    for q in queries:
+        folder = config.RUNS / q["id"]
+        if not q.get("expect") or not (folder / "report.md").exists():
+            continue
+        report = (folder / "report.md").read_text(encoding="utf-8")
+        info = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        missing = meets(q["expect"], judge.body_of(report))
+        rows.append({"id": q["id"], "kind": q["use_case"].split(": ", 1)[-1], "question": q["question"], "right": not missing,
+                     "missing": missing, "unknown_citations": judge.stats(report, Workspace(folder).sources)["unknown_citations"],
+                     **{k: info.get(k) for k in ("stopped", "steps", "cost_usd", "agent_model", "web")}})
+    config.RESULTS.mkdir(exist_ok=True)
+    write_text(config.RESULTS / "failures.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    lines = ["| What it tests | Questions | Right | Wrong |", "|---|---|---|---|"]
+    for kind in dict.fromkeys(r["kind"] for r in rows):
+        mine = [r for r in rows if r["kind"] == kind]
+        lines.append(f"| {kind} | {len(mine)} | {sum(r['right'] for r in mine)} | {', '.join(r['id'] for r in mine if not r['right']) or '-'} |")
+    lines.append(f"| All | {len(rows)} | {sum(r['right'] for r in rows)} | |")
+    cost = sum(r["cost_usd"] or 0 for r in rows)
+    return "\n".join(lines) + f"\n\nCitations to sources never read: {sum(len(r['unknown_citations'] or []) for r in rows)}. Cost of the runs: ${cost:.2f}."
+
+
+# -- is it only one judge's opinion? ------------------------------------------------------
+def _ranks(values):
+    order = sorted(values)
+    return [order.index(v) + (order.count(v) - 1) / 2 for v in values]
+
+
+def rank_correlation(a, b):
+    """Spearman's: 1 when two judges put the reports in the same order, 0 when their orders have
+    nothing to do with each other. None when a judge gives every report the same score."""
+    a, b = _ranks(a), _ranks(b)
+    ma, mb = sum(a) / len(a), sum(b) / len(b)
+    va, vb = sum((x - ma) ** 2 for x in a), sum((y - mb) ** 2 for y in b)
+    return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5 if va and vb else None
+
+
+def other_judges(queries, models, max_usd, log=print):
+    """Have other models answer the judge's questions about the reports it has scored, with the
+    same list of what each answer must cover. Nothing is scored twice by the same model."""
+    path = config.RESULTS / "judges.jsonl"
+    rows = _jsonl(path)
+    asked = {q["id"]: q["question"] for q in queries}
+    llm.usage.reset(limit=max_usd)
+    try:
+        for s in _jsonl(config.RESULTS / "scores.jsonl"):
+            if s["id"] not in asked:
                 continue
-            rub = judged.get(key)
-            if rub is None:
-                unmatched.append(f"{key[0]}/{key[1]}")
-                continue
-            for c in judge.CRITERIA:
-                if not row.get(c) or rub[c]["score"] is None:
+            report = systems_for(s["id"])[s["system"]][0]
+            for model in models:
+                if any((r["id"], r["system"], r["judge"]) == (s["id"], s["system"], model) for r in rows):
                     continue
                 try:
-                    pairs[c].append((float(row[c]), rub[c]["score"]))
-                except ValueError:
-                    unreadable += 1
-    lines = ["| criterion | reports | exact | within 1 | mean human | mean judge |", "|---|---|---|---|---|---|"]
-    for c, p in pairs.items():
-        if not p:
-            lines.append(f"| {c} | 0 | - | - | - | - |")
-            continue
-        n = len(p)
-        lines.append(f"| {c} | {n} | {sum(abs(h - j) < 0.5 for h, j in p) / n:.0%} | "
-                     f"{sum(abs(h - j) <= 1 for h, j in p) / n:.0%} | "
-                     f"{sum(h for h, _ in p) / n:.2f} | {sum(j for _, j in p) / n:.2f} |")
-    if unmatched:
-        lines.append(f"\nRows with no judge score for that id and system: {', '.join(unmatched)}")
-    if unreadable:
-        lines.append(f"\n{unreadable} score{'s' if unreadable != 1 else ''} could not be read as a number.")
-    return "\n".join(lines)
+                    got = judge.rubric(asked[s["id"]], report, parts_for(asked[s["id"]]), model=model)
+                except llm.BudgetExceeded:
+                    raise
+                except Exception as e:
+                    log(f"{s['id']} {s['system']} {model}: not scored ({e.__class__.__name__}: {str(e)[:120]})")
+                    continue
+                rows.append({"id": s["id"], "system": s["system"], "judge": model,
+                             "scores": {c: got[c]["score"] for c in judge.CRITERIA}})
+                write_text(path, "".join(json.dumps(r) + "\n" for r in rows))
+    except llm.BudgetExceeded:
+        log(f"stopped at the cap of ${max_usd:.2f}; scores so far are saved")
+    log(f"cost ${llm.usage.cost:.4f}")
+    return compare_judges()
+
+
+def compare_judges():
+    """Tables of the saved scores: each other judge against the main one, report by report."""
+    main = {(r["id"], r["system"]): {c: r["rubric"][c]["score"] for c in judge.CRITERIA} for r in _jsonl(config.RESULTS / "scores.jsonl")}
+    rows, out = _jsonl(config.RESULTS / "judges.jsonl"), []
+    for model in dict.fromkeys(r["judge"] for r in rows):
+        theirs = {(r["id"], r["system"]): r["scores"] for r in rows if r["judge"] == model}
+        both = sorted(set(main) & set(theirs))
+        out += [f"{model} against {config.JUDGE_MODEL}, {len(both)} reports", "",
+                "| criterion | mean, main judge | mean, this one | within 0.5 | within 1 | same order (rank correlation) |", "|---|---|---|---|---|---|"]
+        for c in judge.CRITERIA:
+            pairs = [(main[k][c], theirs[k][c]) for k in both if main[k][c] is not None and theirs[k][c] is not None]
+            if not pairs:
+                continue
+            a, b = zip(*pairs)
+            r = rank_correlation(a, b)
+            near = lambda d: sum(abs(x - y) <= d + 1e-9 for x, y in pairs) / len(pairs)
+            out.append(f"| {c} | {sum(a) / len(a):.2f} | {sum(b) / len(b):.2f} | {near(0.5):.0%} | {near(1):.0%} | "
+                       f"{'-' if r is None else f'{r:.2f}'} |")
+        out.append("")
+    return "\n".join(out) or "No other judge has scored anything yet."

@@ -683,7 +683,7 @@ def test_empty_replies_are_retried_a_few_times_then_reported_with_the_reason(cli
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     for name, value in (("RUNS", "runs"), ("RESULTS", "results"), ("REFERENCES", "references"),
-                        ("QUERIES", "queries.jsonl"), ("HUMAN_SCORES", "human_scores.csv")):
+                        ("QUERIES", "queries.jsonl")):
         monkeypatch.setattr(config, name, tmp_path / value)
     rows = [{"id": f"q{i:02d}", "use_case": "u", "question": f"Question {i}?"} for i in (1, 2, 3)]
     config.QUERIES.write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -780,27 +780,6 @@ def test_a_reference_file_named_agent_does_not_replace_the_agent(project):
     (config.REFERENCES / "q01" / "agent.md").write_text("impostor")
     systems = evals.systems_for("q01")
     assert list(systems) == ["agent"] and systems["agent"][0].startswith("A claim")
-
-
-def test_agreement_reads_an_excel_style_sheet(project):
-    assert "Run `judge` first" in evals.agreement()
-    config.RESULTS.mkdir()
-    rows = [{"id": "q01", "system": "agent", "rubric": fake_scores(4)},
-            {"id": "q02", "system": "gemini", "rubric": fake_scores(2)}]
-    (config.RESULTS / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    assert "does not exist" in evals.agreement()
-    config.HUMAN_SCORES.write_bytes(
-        "﻿id,system,coverage,accuracy,citations,clarity,structure\r\n"
-        "Q01, agent ,4,3,4.5,x,\r\n"        # capital id, spaces, a half score, a word, a blank
-        "q02,Gemini,2,2\r\n"                # a short row
-        "q09,agent,1,1,1,1,1\r\n"           # no judge score for this one
-        ",,,,,,\r\n".encode("utf-8"))
-    out = evals.agreement()
-    assert "| coverage | 2 | 100% | 100% | 3.00 | 3.00 |" in out
-    assert "| accuracy | 2 | 50% | 100% |" in out
-    assert "| citations | 1 | 0% | 100% | 4.50 | 4.00 |" in out
-    assert "| structure | 0 |" in out
-    assert "q09/agent" in out and "1 score could not be read" in out
 
 
 # -- search backends ---------------------------------------------------------
@@ -1913,3 +1892,106 @@ def test_a_reply_with_several_calls_runs_one_and_says_so(client, ws, tools):
     agent = make_agent(ws, tools, [out])
     agent.run()
     assert "called 3 tools at once. Only this one was run" in agent.memory.steps[0].observation
+
+
+# -- web tools over MCP, failure questions, several judges ----------------------------------
+def test_a_search_over_mcp_gives_the_same_hits_and_its_cost_counts(monkeypatch):
+    from deep_research import web_mcp
+    monkeypatch.setattr(llm, "usage", llm.Usage())
+    seen = []
+
+    def search(query, page):            # the server's side: what it spends is its own usage
+        seen.append(llm.usage.limit)
+        llm._charge({"cost": 0.02}, 100, 1)
+        llm.usage.searches["api"] = 1
+        if query == "down":
+            raise ValueError("all backends failed")
+        return [{"title": "t", "url": "u", "snippet": "s"}]
+    monkeypatch.setattr(tools_module, "search", search)
+    monkeypatch.setattr(tools_module, "download", lambda url: ("Title", "text") if url == "good" else (_ for _ in ()).throw(ValueError("is not text")))
+
+    class Server:
+        close = None
+
+        def call(self, name, args):     # as if in another process: its counts are not the client's
+            mine, llm.usage = llm.usage, llm.Usage()
+            try:
+                return True, json.dumps(getattr(web_mcp, name[5:])(**args))
+            finally:
+                llm.usage = mine
+    web = web_mcp.Web(Server())
+    llm.usage.reset(limit=0.10)
+    assert web.search("x") == [{"title": "t", "url": "u", "snippet": "s"}] and web.fetch("good") == ("Title", "text")
+    with pytest.raises(ValueError, match="all backends failed"):
+        web.search("down", 2)
+    with pytest.raises(ValueError, match="is not text"):
+        web.fetch("bad")
+    assert llm.usage.cost == pytest.approx(0.04) and llm.usage.searches == {"api": 2} and llm.usage.limit == 0.10
+    assert seen == [pytest.approx(0.10), pytest.approx(0.08)]          # each is told what is left
+    Server.call = lambda self, name, args: (False, "web__search could not be reached")
+    with pytest.raises(ValueError, match="could not be reached"):
+        web.search("x")
+
+
+def test_web_tools_are_direct_when_asked_for_or_when_there_is_no_server(monkeypatch):
+    from deep_research import web_mcp
+    said = []
+    monkeypatch.setattr(config, "WEB", "direct")
+    assert web_mcp.use(said.append) is None and not said
+    monkeypatch.setattr(config, "WEB", "mcp")
+    monkeypatch.setitem(__import__("sys").modules, "mcp", None)        # as if not installed
+    assert web_mcp.use(said.append) is None and "mcp package is not installed" in said[0]
+    assert tools_module.WEB["how"] == "direct"
+
+
+def test_the_question_set_has_fifty_questions_and_failure_questions_can_be_scored():
+    from pathlib import Path
+    rows = [json.loads(x) for x in (Path(__file__).parent.parent / "queries.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 50 == len({r["id"] for r in rows}) == len({r["question"] for r in rows})
+    tests = [r for r in rows if r.get("expect")]
+    assert len(tests) == 25
+    for r in tests:     # the question itself must not pass for an answer
+        assert evals.meets(r["expect"], r["question"]), r["id"]
+
+
+def test_failure_questions_are_scored_by_what_the_report_says(project):
+    q = {"id": "f01", "use_case": "failure: one exact figure", "question": "How long?", "expect": [["37\\.9", "38 km"], ["tunnel"]]}
+    folder = config.RUNS / "f01"
+    Workspace(folder)
+    (folder / "run.json").write_text('{"cost_usd": 0.02, "steps": 3, "stopped": "finished"}', encoding="utf-8")
+    for body, right in (("The **tunnel** runs 37.9 km.", True), ("The tunnel is long.", False)):
+        (folder / "report.md").write_text(body, encoding="utf-8")
+        table = evals.check_failures([q, {"id": "q01", "use_case": "u", "question": "?"}])
+        assert json.loads((config.RESULTS / "failures.jsonl").read_text(encoding="utf-8"))["right"] is right
+        assert f"| one exact figure | 1 | {int(right)} |" in table
+
+
+def test_other_judges_are_compared_report_by_report(project, monkeypatch):
+    config.RESULTS.mkdir(exist_ok=True)
+    main = [{"id": f"q0{i}", "system": "agent", "rubric": fake_scores(s)} for i, s in ((1, 3.0), (2, 4.0), (3, 5.0))]
+    (config.RESULTS / "scores.jsonl").write_text("".join(json.dumps(r) + "\n" for r in main), encoding="utf-8")
+    for i in (1, 2, 3):
+        Workspace(config.RUNS / f"q0{i}")
+        (config.RUNS / f"q0{i}" / "report.md").write_text(f"Report {i}", encoding="utf-8")
+    asked = []
+
+    def rubric(question, report, parts, model=None):
+        asked.append((question, model))
+        return fake_scores({"1": 2.5, "2": 3.0, "3": 4.5}[report[-1]])
+    monkeypatch.setattr(judge, "rubric", rubric)
+    out = evals.other_judges(evals.load_queries(), ["other/judge"], 1.0, log=lambda _: None)
+    assert "other/judge against" in out and "| coverage | 4.00 | 3.33 | 67% | 100% | 1.00 |" in out
+    evals.other_judges(evals.load_queries(), ["other/judge"], 1.0, log=lambda _: None)
+    assert len(asked) == 3                                              # what is saved is not asked again
+    assert evals.rank_correlation([1, 2, 3], [3, 2, 1]) == pytest.approx(-1) and evals.rank_correlation([1, 1], [1, 2]) is None
+
+
+def test_damage_over_several_reports_names_where_it_was_missed():
+    rows = lambda fall: [{"damage": n, "original": 4.0, "damaged": 4.0 - fall, "noticed": fall >= 0.5} for n in damage.DAMAGES]
+    out = damage.summary({"q01": rows(2.0), "q02": rows(0.0)})
+    assert "| order scrambled | structure | 2 | 1 | 1.00 | q02 |" in out
+
+
+def test_every_way_of_writing_a_figure_can_be_changed():
+    out = damage.numbers_changed("It cost 1,256.5 in 2021, then 12.5, 3,000 and 7 [2].\n\n## Sources\n\n[2] A. u")
+    assert "1,256.5" not in out and "3769.5" in out and "2024" in out and "37.5" in out and "9001" in out and "22 [2]" in out

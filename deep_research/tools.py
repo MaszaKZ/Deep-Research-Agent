@@ -317,15 +317,18 @@ def _whole(value, name="page"):
         raise ValueError(f"{name} must be a whole number, not {value!r}")
 
 
+WEB = {"search": search, "fetch": download, "how": "direct"}   # web_mcp.use() puts a server in between
+
+
 class Tools:
-    def __init__(self, workspace, search_fn=search, download_fn=download, reader=None, terminal=None):
+    def __init__(self, workspace, search_fn=None, download_fn=None, reader=None, terminal=None):
         """`reader(title, text) -> digest` condenses a fetched document; without one,
         a fetch returns the document's first page. With a `terminal` (terminal.Terminal),
         run_command and write_file are tools too."""
         self.terminal = terminal
         self.ws = workspace
-        self._search = search_fn
-        self._download = download_fn
+        self._search = search_fn or WEB["search"]
+        self._download = download_fn or WEB["fetch"]
         self._reader = reader
 
     def call(self, action, args):
