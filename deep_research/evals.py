@@ -38,7 +38,7 @@ def load_queries(ids=None, limit=None):
     rows = _jsonl(config.QUERIES)
     if ids:
         rows = [r for r in rows if r["id"] in ids]
-    return rows[:limit] if limit else rows
+    return rows if limit is None else rows[:max(0, limit)]   # 0 is none, not all: each can cost money
 
 
 def generate_queries(n, chat_json=llm.chat_json):
@@ -237,8 +237,10 @@ def meets(expect, body):
 
 def check_failures(queries):
     """Score the questions that have "expect", by program: a report is right when it says
-    everything expected. Also counted: citations to sources it never read."""
-    rows = []
+    everything expected. Also counted: citations to sources it never read. Saved results are
+    replaced question by question: the runs are not in the repository, and a copy without them
+    shows what was saved."""
+    path, new = config.RESULTS / "failures.jsonl", {}
     for q in queries:
         folder = config.RUNS / q["id"]
         if not q.get("expect") or not (folder / "report.md").exists():
@@ -246,11 +248,16 @@ def check_failures(queries):
         report = (folder / "report.md").read_text(encoding="utf-8")
         info = json.loads((folder / "run.json").read_text(encoding="utf-8"))
         missing = meets(q["expect"], judge.body_of(report))
-        rows.append({"id": q["id"], "kind": q["use_case"].split(": ", 1)[-1], "question": q["question"], "right": not missing,
+        new[q["id"]] = ({"id": q["id"], "kind": q["use_case"].split(": ", 1)[-1], "question": q["question"], "right": not missing,
                      "missing": missing, "unknown_citations": judge.stats(report, Workspace(folder).sources)["unknown_citations"],
                      **{k: info.get(k) for k in ("stopped", "steps", "cost_usd", "agent_model", "web")}})
-    config.RESULTS.mkdir(exist_ok=True)
-    write_text(config.RESULTS / "failures.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    saved = {r["id"]: r for r in _jsonl(path)}
+    rows = [r for _, r in sorted({**saved, **new}.items())]
+    if not rows:
+        return "No failure question has been run yet: python -m deep_research run --ids f01 f02 ..."
+    if new:
+        config.RESULTS.mkdir(exist_ok=True)
+        write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     lines = ["| What it tests | Questions | Right | Wrong |", "|---|---|---|---|"]
     for kind in dict.fromkeys(r["kind"] for r in rows):
         mine = [r for r in rows if r["kind"] == kind]

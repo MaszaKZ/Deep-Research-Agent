@@ -1995,3 +1995,22 @@ def test_damage_over_several_reports_names_where_it_was_missed():
 def test_every_way_of_writing_a_figure_can_be_changed():
     out = damage.numbers_changed("It cost 1,256.5 in 2021, then 12.5, 3,000 and 7 [2].\n\n## Sources\n\n[2] A. u")
     assert "1,256.5" not in out and "3769.5" in out and "2024" in out and "37.5" in out and "9001" in out and "22 [2]" in out
+
+
+def test_scoring_failure_questions_without_their_runs_keeps_the_saved_results(project):
+    q = {"id": "f01", "use_case": "failure: one exact figure", "question": "How long?", "expect": [["38 km"]]}
+    assert "No failure question has been run yet" in evals.check_failures([q])
+    config.RESULTS.mkdir(exist_ok=True)
+    path = config.RESULTS / "failures.jsonl"
+    row = {"id": "f02", "kind": "nothing to find", "right": True, "unknown_citations": [], "cost_usd": 0.03}
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    before = path.read_bytes()
+    assert "| nothing to find | 1 | 1 |" in evals.check_failures([q]) and path.read_bytes() == before
+    Workspace(config.RUNS / "f01")
+    (config.RUNS / "f01" / "run.json").write_text("{}", encoding="utf-8")
+    (config.RUNS / "f01" / "report.md").write_text("It is 38 km.", encoding="utf-8")
+    assert "| All | 2 | 2 |" in evals.check_failures([q])          # the new one is added, the saved one stays
+
+
+def test_a_limit_of_zero_takes_no_questions(project):
+    assert evals.load_queries(limit=0) == [] and len(evals.load_queries(limit=2)) == 2 and len(evals.load_queries()) == 3
